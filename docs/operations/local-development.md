@@ -15,6 +15,25 @@
 
 O Compose aguarda o healthcheck do PostgreSQL e do Redis antes de iniciar o backend. O backend aplica migrações no início. O Vite encaminha `/api` para o serviço Django. O Compose usa um banco persistente; os testes unitários usam SQLite em memória quando `DB_HOST` não está definido.
 
+## Testes do backend contra o PostgreSQL do Compose
+
+Com os serviços `db` e `redis` no ar, rode a suíte em um container descartável da imagem do backend (verificado em 02/12/2026: 57 testes passando):
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/backend:/src" -w /src -e DJANGO_SETTINGS_MODULE=config.settings.test backend sh -c "pip install -q '.[dev]' && python -m pytest -q -p no:cacheprovider"
+```
+
+O Django cria e remove o banco `test_<DB_NAME>` automaticamente.
+
+## Verificação rápida da stack
+
+```powershell
+curl http://localhost:8000/api/health/      # API direta
+curl http://localhost:5173/api/health/      # API via proxy do Vite
+```
+
+O proxy do Vite preserva o cabeçalho `Host` do navegador (`changeOrigin: false`) para que `ALLOWED_HOSTS` e a verificação de origem do CSRF do Django enxerguem `localhost:5173`.
+
 ## Executar verificações sem Docker
 
 Backend:
