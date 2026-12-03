@@ -1,0 +1,68 @@
+import hashlib
+import secrets
+from datetime import timedelta
+
+from django.conf import settings
+from django.core.mail import send_mail
+from django.db import transaction
+from django.utils import timezone
+
+from apps.identity.models import Invitation, User, UserManager
+
+
+def create_invitation(*, tenant, email, role, invited_by=None):
+    if role not in (User.Role.MANAGER, User.Role.ATTENDANT):
+        raise ValueError("Perfil de convite inválido.")
+    normalized_email = UserManager.normalize_address(email)
+    if User.objects.filter(email=normalized_email).exists():
+        raise ValueError("Não foi possível criar o convite.")
+
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires_at = timezone.now() + timedelta(
+        hours=getattr(settings, "INVITATION_TOKEN_TTL_HOURS", 24)
+    )
+    with transaction.atomic():
+        Invitation.objects.filter(
+            email=normalized_email,
+            restaurant=tenant,
+            consumed_at__isnull=True,
+            revoked_at__isnull=True,
+        ).update(revoked_at=timezone.now())
+        invitation = Invitation.objects.create(
+            email=normalized_email,
+            restaurant=tenant,
+            role=role,
+            token_digest=digest,
+            invited_by=invited_by,
+            expires_at=expires_at,
+        )
+    send_mail(
+        subject="Convite para acessar a Secretaria Web",
+        message=f"Use o token a seguir para criar sua senha: {token}",
+        from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+        recipient_list=[normalized_email],
+        fail_silently=False,
+    )
+    return invitation, token
+
+
+def accept_invitation(*, token, password):
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with transaction.atomic():
+        try:
+            invitation = Invitation.objects.select_for_update().get(token_digest=digest)
+        except Invitation.DoesNotExist as exc:
+            raise ValueError("Convite inválido ou expirado.") from exc
+        if not invitation.is_usable():
+            raise ValueError("Convite inválido ou expirado.")
+        user = User.objects.create_user(
+            email=invitation.email,
+            password=password,
+            restaurant=invitation.restaurant,
+            role=invitation.role,
+            is_active=True,
+        )
+        invitation.consumed_at = timezone.now()
+        invitation.save(update_fields=["consumed_at"])
+        return user

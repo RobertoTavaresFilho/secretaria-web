@@ -56,17 +56,18 @@
 **Interfaces:**
 - Produces: módulos Django `tenants`, `identity`, `audit`; frontend React montado em `#root`; decisão registrada para monólito modular, PostgreSQL compartilhado/schema compartilhado, `tenant_id` e sessão HttpOnly.
 
-- [ ] Escrever o ADR com decisão, contexto, consequências e limites, incluindo RLS como defesa adicional a avaliar antes de ativar.
-- [ ] Criar o teste de fumaça do backend que importa a configuração Django e responde `200` no endpoint `/api/health/`.
-- [ ] Criar o teste de fumaça frontend que monta `App` e encontra o título acessível `Secretária Web`.
-- [ ] Inicializar Django e Vite com a estrutura descrita e disponibilizar os dois endpoints/telas mínimas.
-- [ ] Executar `cd backend; python manage.py check` e `cd frontend; npm run build`; ambos devem terminar sem erros.
+- [x] Escrever o ADR com decisão, contexto, consequências e limites, incluindo RLS como defesa adicional a avaliar antes de ativar.
+- [x] Criar o teste de fumaça do backend que importa a configuração Django e responde `200` no endpoint `/api/health/`.
+- [x] Criar o teste de fumaça frontend que monta `App` e encontra o título acessível `Secretária Web`.
+- [x] Inicializar Django e Vite com a estrutura descrita e disponibilizar os dois endpoints/telas mínimas.
+- [x] Executar `cd backend; python manage.py check` e `cd frontend; npm run build`; ambos devem terminar sem erros.
 
 ### Task 2: Ambiente local, banco, pipeline e observabilidade básica
 
 **Files:**
 - Create: `compose.yaml`, `.env.example`
 - Create: `.github/workflows/ci.yml`
+- Modify: backend/pyproject.toml and frontend/package.json for dependency audit/static analysis tooling
 - Create: `backend/config/settings/development.py`, `backend/config/settings/test.py`
 - Create: `backend/config/logging.py`, `docs/operations/local-development.md`, `docs/operations/database-backup.md`
 
@@ -79,7 +80,7 @@
 - [ ] Configurar healthchecks e volumes persistentes para PostgreSQL/Redis e ligar o Django ao PostgreSQL por variáveis de ambiente.
 - [ ] Adicionar configuração de logging estruturado com filtros para senhas, tokens, cookies e cabeçalhos de autorização.
 - [ ] Documentar backup e restauração PostgreSQL com `pg_dump`/`pg_restore`, incluindo teste de restauração em banco local descartável.
-- [ ] Configurar CI GitHub Actions para instalar dependências, aplicar migrations de teste, rodar testes backend/frontend e buildar frontend.
+- [ ] Configurar CI GitHub Actions para instalar dependências, aplicar migrations de teste, rodar testes backend/frontend e buildar frontend; incluir auditoria de dependências e análise estática conforme RNF-SEC-010. Resolver os avisos críticos/altos existentes que fizerem a pipeline falhar.
 
 ### Task 3: Modelo de tenant, usuário e associação
 
@@ -92,10 +93,10 @@
 **Interfaces:**
 - Produces: `Restaurant(id, name, slug, status, created_at)`; `User(email, password, is_active, ...)`; associação obrigatória `User.restaurant_id`; e-mail normalizado e único globalmente.
 
-- [ ] Escrever testes para criação de restaurante, unicidade global de e-mail (incluindo variação de maiúsculas/minúsculas) e impossibilidade de usuário sem restaurante.
-- [ ] Executar `cd backend; python -m pytest apps/tenants/tests/test_models.py apps/identity/tests/test_models.py -q`; esperado: testes falham antes dos modelos.
-- [ ] Implementar modelos Django, manager de usuário customizado, constraints de banco e migrações iniciais.
-- [ ] Rodar os testes novamente e `python manage.py makemigrations --check --dry-run`; esperado: testes passam e nenhuma migração pendente.
+- [x] Escrever testes para criação de restaurante, unicidade global de e-mail (incluindo variação de maiúsculas/minúsculas) e impossibilidade de usuário sem restaurante.
+- [x] Executar `cd backend; python -m pytest apps/tenants/tests/test_models.py apps/identity/tests/test_models.py -q`; esperado: testes falham antes dos modelos.
+- [x] Implementar modelos Django, manager de usuário customizado, constraints de banco e migrações iniciais.
+- [x] Rodar os testes novamente e `python manage.py makemigrations --check --dry-run`; esperado: testes passam e nenhuma migração pendente.
 
 ### Task 4: Provisionamento interno, convites e recuperação de senha
 
@@ -111,12 +112,12 @@
 - `POST /api/auth/invitations/accept/`: aceita token de uso único, define senha e ativa usuário.
 - `POST /api/auth/password-reset/` e `POST /api/auth/password-reset/confirm/`: fluxo seguro de redefinição.
 
-- [ ] Escrever testes para convite válido, expirado, reutilizado, revogado, associação ao tenant correto e perfil inválido.
-- [ ] Executar testes de convite e observar falha antes da implementação.
+- [x] Escrever testes para convite válido, expirado, reutilizado, revogado, associação ao tenant correto e perfil inválido.
+- [x] Executar testes de convite e observar falha antes da implementação.
 - [ ] Implementar token assinado, de uso único e com validade configurável (padrão técnico inicial: 24 horas); e-mail enviado pelo backend configurável, com backend local de desenvolvimento.
-- [ ] Escrever testes para recuperação válida e resposta indistinguível para e-mail existente/inexistente.
-- [ ] Implementar endpoints com rate limit configurável e sem revelar existência da conta.
-- [ ] Rodar testes de convite/recuperação; esperado: todos passam e token consumido não pode ser reutilizado.
+- [x] Escrever testes para recuperação válida e resposta indistinguível para e-mail existente/inexistente.
+- [x] Implementar endpoints com rate limit configurável e sem revelar existência da conta.
+- [x] Rodar testes de convite/recuperação; esperado: todos passam e token consumido não pode ser reutilizado.
 
 ### Task 5: Login, sessão única e logout
 
@@ -131,11 +132,13 @@
 - `POST /api/auth/logout/`: invalida sessão corrente.
 - `GET /api/auth/me/`: retorna identidade, tenant e perfil autenticados.
 
-- [ ] Escrever testes para login válido/inválido, cookie seguro, CSRF, sessão única, logout e recusa de sessão anterior.
-- [ ] Executar testes e observar falha antes da implementação.
+- [x] Escrever testes para login válido/inválido, cookie seguro, CSRF, sessão única, logout e recusa de sessão anterior.
+- [x] Executar testes e observar falha antes da implementação.
 - [ ] Configurar Django session middleware e autenticação DRF compatível com cookie same-site e proteção CSRF; manter frontend e API no mesmo site.
 - [ ] Implementar rotação/revogação de sessão no login e logout e registrar dados técnicos mínimos de auditoria sem gravar segredo de sessão.
 - [ ] Rodar testes; esperado: sessão antiga falha após novo login e logout, sessão corrente acessa `/me/`.
+
+**Checkpoint de execução (02/12/2026):** Tasks 1, 3 e 4 concluídas e verificadas; Task 5 está em RED, com os testes de login/sessão já escritos e falhando porque as rotas `/csrf/`, `/login/`, `/me/` e `/logout/` ainda não existem. Retomar pela implementação de sessão em `backend/apps/identity/`. A suíte mais recente antes da Task 5 tinha 21 testes backend passando; `manage.py check` e `makemigrations --check --dry-run` passaram. `npm test -- --run` (1 teste) e `npm run build` passaram. O Compose ainda não foi validado: o processo do Codex não encontra o comando `docker`, embora o usuário confirme que Docker está instalado e funcionando em seu ambiente.
 
 ### Task 6: Permissões no backend e isolamento de tenant
 
