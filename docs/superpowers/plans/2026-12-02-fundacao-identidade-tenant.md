@@ -196,11 +196,11 @@
 - Modify: `docs/architecture/adr-0001-stack-and-tenant-isolation.md`
 - Modify: `.github/workflows/ci.yml`
 
-- [ ] Executar suíte backend com PostgreSQL real em container e suíte frontend.
-- [ ] Executar `docker compose up --build` e percorrer provisionamento interno, convite, primeiro acesso, login/logout, sessão única e isolamento com dois tenants.
-- [ ] Confirmar que pipeline CI executa os mesmos comandos e falha em teste quebrado ou migração inválida.
-- [ ] Atualizar documentação de execução, backup e restauração com comandos que foram verificados.
-- [ ] Registrar limitações restantes: hospedagem/provedor de e-mail, RLS se adiado, expiração definitiva de sessão e decisões pendentes do PRD.
+- [x] Executar suíte backend com PostgreSQL real em container e suíte frontend.
+- [x] Executar `docker compose up --build` e percorrer provisionamento interno, convite, primeiro acesso, login/logout, sessão única e isolamento com dois tenants.
+- [x] Confirmar que pipeline CI executa os mesmos comandos e falha em teste quebrado ou migração inválida.
+- [x] Atualizar documentação de execução, backup e restauração com comandos que foram verificados.
+- [x] Registrar limitações restantes: hospedagem/provedor de e-mail, RLS se adiado, expiração definitiva de sessão e decisões pendentes do PRD.
 
 ## Self-review
 

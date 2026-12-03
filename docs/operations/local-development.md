@@ -15,9 +15,32 @@
 
 O Compose aguarda o healthcheck do PostgreSQL e do Redis antes de iniciar o backend. O backend aplica migrações no início. O Vite encaminha `/api` para o serviço Django. O Compose usa um banco persistente; os testes unitários usam SQLite em memória quando `DB_HOST` não está definido.
 
+## Criar um restaurante e o primeiro administrador
+
+Não há cadastro público. Use o comando interno:
+
+```powershell
+docker compose exec backend python manage.py provision_tenant --name "Meu Restaurante" --slug meu-restaurante --admin-email dono@exemplo.com
+```
+
+O administrador é criado sem senha utilizável e recebe por e-mail um link para definir a senha (`/redefinir-senha/confirmar/...`). Em desenvolvimento, o e-mail é impresso no terminal do comando. Os convites enviados pela aplicação aparecem em `docker compose logs backend`. Os links usam `FRONTEND_URL` (padrão `http://localhost:5173`).
+
+## Roteiro ponta a ponta
+
+Com a stack no ar, `bash scripts/e2e-walkthrough.sh` percorre pelo proxy do Vite:
+
+- provisionamento de dois restaurantes;
+- primeiro acesso dos administradores;
+- convite e aceite de um gerente, com recusa da reutilização do token;
+- sessão única entre dois dispositivos, logout e erro genérico de login;
+- isolamento entre restaurantes (404 ao ler, alterar ou encerrar sessões de funcionário de outro restaurante, e `tenant_id` ignorado);
+- eventos de auditoria, sem senha registrada.
+
+Verificado em 02/12/2026: 38 checagens, 0 falhas. Requer bash (Git Bash no Windows) e `curl`.
+
 ## Testes do backend contra o PostgreSQL do Compose
 
-Com os serviços `db` e `redis` no ar, rode a suíte em um container descartável da imagem do backend (verificado em 02/12/2026: 57 testes passando):
+Com os serviços `db` e `redis` no ar, rode a suíte em um container descartável da imagem do backend (verificado em 02/12/2026: 64 testes passando, inclusive em banco PostgreSQL novo):
 
 ```powershell
 docker compose run --rm --no-deps -v "${PWD}/backend:/src" -w /src -e DJANGO_SETTINGS_MODULE=config.settings.test backend sh -c "pip install -q '.[dev]' && python -m pytest -q -p no:cacheprovider"

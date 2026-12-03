@@ -45,3 +45,24 @@ Revisar a decisão de RLS durante a implementação de isolamento (Task 6), com 
 Motivos do adiamento: o ambiente de verificação ainda não executa PostgreSQL real (Docker indisponível no ambiente de execução do plano), não há pooling (PgBouncer) definido para validar `SET LOCAL` por transação, e ainda não existem tarefas Celery que precisariam propagar o contexto. Habilitar RLS sem esses testes criaria falsa sensação de segurança ou falhas intermitentes.
 
 Critérios para reabrir: PostgreSQL real no CI; política de pooling definida; middleware que execute `SET LOCAL app.tenant_id` dentro de `ATOMIC_REQUESTS`; testes provando que uma conexão reaproveitada não herda o tenant anterior e que tarefas assíncronas definem o contexto explicitamente.
+
+## Estado ao fim da fundação E0/E1 (2026-12-02)
+
+Implementado e verificado com PostgreSQL 17 no Docker Compose:
+
+- isolamento por tenant na aplicação;
+- sessão única;
+- convites e redefinição de senha;
+- auditoria que só aceita inclusão;
+- administração de funcionários;
+- roteiro ponta a ponta com dois restaurantes.
+
+Limitações conhecidas:
+
+- **RLS adiado** (ver seção anterior). Uma consulta que esqueça o escopo do tenant não tem barreira no banco.
+- **A auditoria só impede alterações na aplicação.** Não há trigger no banco; SQL direto ainda altera ou exclui eventos.
+- **Expiração de sessão:** usa o padrão do Django (2 semanas, `SESSION_COOKIE_AGE`). O prazo definitivo e o timeout por inatividade continuam pendentes no PRD.
+- **Desempenho da revogação de sessões:** `revoke_user_sessions` percorre as sessões ativas do banco. É suficiente para o volume inicial; volumes maiores pedem um índice por usuário (por exemplo, uma tabela de vínculo usuário–sessão).
+- **E-mail e hospedagem:** o provedor de e-mail e a hospedagem não foram escolhidos. Em desenvolvimento os e-mails saem no console. `FRONTEND_URL` precisa ser configurada em cada ambiente.
+- **Pendências do PRD:** MFA administrativo, política de retenção (DP-015), cadastro público e painel de superadministrador continuam fora do escopo.
+- **CI:** o pipeline foi validado localmente em container com os mesmos comandos, mas ainda não rodou no GitHub. Há avisos de auditoria em dependências de desenvolvimento do frontend (Vitest/tinypool); o CI audita apenas as dependências de produção.
