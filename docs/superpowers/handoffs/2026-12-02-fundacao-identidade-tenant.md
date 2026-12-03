@@ -1,27 +1,44 @@
 # Handoff: fundação, identidade e isolamento por tenant
 
-Branch atual: `codex/fundacao-identidade-tenant-resume`.
+Branch: `codex/fundacao-identidade-tenant-resume` (base: `main`).
 
-## Estado salvo
+## Estado atual
 
-- Tasks 1, 3 e 4 foram concluídas anteriormente, conforme checkpoints do plano/ledger.
-- Task 5 foi implementada nesta retomada: endpoints CSRF, login, `/me/` e logout; login exige CSRF; novo login revoga sessões anteriores do usuário. Serviço em `backend/apps/identity/services/sessions.py`.
-- Verificação Task 5: testes específicos de sessão/autenticação, 5 passaram; suíte backend completa, 26 passaram; `manage.py check` sem problemas; `makemigrations --check --dry-run` sem alterações.
-- Task 6 começou. Foram adicionados `tenants/context.py`, `tenants/querysets.py`, `tenants/permissions.py` e testes de isolamento/matriz de permissões. Os testes foram escritos e inicialmente falharam por módulos ausentes (RED); após implementar os módulos, os testes de permissão falharam porque os objetos simples dos próprios testes não tinham `restaurant_id`. A fixture foi ajustada, mas os testes ainda precisam ser executados novamente.
-- O teste de isolamento de queryset cobre listagem, busca por ID, update e delete sem alcançar usuários de outro tenant. O contexto ignora `tenant_id` de query/header e deriva o tenant do usuário autenticado.
+- Tasks 1 a 9 do plano `docs/superpowers/plans/2026-12-02-fundacao-identidade-tenant.md` estão concluídas e commitadas. A lacuna da Task 4 (`provision_tenant`) também foi fechada.
+- Verificações:
+  - backend: 64 testes passando, inclusive contra PostgreSQL novo no Compose;
+  - frontend: 15 testes passando e build OK;
+  - ruff e pip-audit limpos;
+  - roteiro ponta a ponta `bash scripts/e2e-walkthrough.sh` com 38/38 checagens;
+  - teste de backup e restauração com contagens iguais.
+- Ledger com todas as decisões (`Ruling:`): `.superpowers/sdd/2026-12-02-fundacao-identidade-tenant/progress.md`. Ele não é versionado; existe apenas nesta máquina.
 
-## Próximo passo
+## Próximo passo: revisão final da branch
 
-No diretório `backend`, executar:
+Executar a revisão final do skill `superpowers:executing-plans`:
 
-```powershell
-& 'C:\Users\ipoki\.codex\worktrees\3f35\Secretaria-Web\backend\.venv\Scripts\python.exe' -m pytest apps/tenants/tests/test_tenant_isolation.py apps/identity/tests/test_permissions.py -q
-```
+1. Gerar o pacote de revisão com `review-package` do skill `subagent-driven-development` para o intervalo `git merge-base main HEAD`..`HEAD`.
+2. Despachar um revisor com contexto novo (modelo mais capaz). Entregar a ele:
+   - o pacote;
+   - o plano;
+   - a spec (`docs/superpowers/specs/2026-12-02-fundacao-identidade-tenant-design.md`);
+   - a seção "Review Focus" do plano, literalmente;
+   - as linhas `Ruling:` do ledger.
+3. Reclassificar os achados pelo efeito para quem usa o sistema.
+   - Critical e Important: uma única rodada de correções, cada uma com teste que falha antes (RED) e passa depois (GREEN), e a suíte inteira verde no fim.
+   - Minor: registrar no ledger como `Final: minor (deferred)`.
+4. Concluir com `superpowers:finishing-a-development-branch`.
 
-Corrigir qualquer falha real, depois executar a suíte backend completa, `manage.py check` e `makemigrations --check --dry-run`. Em seguida terminar a Task 6, revisar a decisão de RLS no ADR e continuar Tasks 7–9.
+## Como rodar as verificações
 
-## Pendências conhecidas do plano
+- Backend, fora do Docker, com o venv do worktree Codex:
+  `& 'C:\Users\ipoki\.codex\worktrees\3f35\Secretaria-Web\backend\.venv\Scripts\python.exe' -m pytest -q`, executado em `backend/`.
+- Backend no PostgreSQL do Compose e roteiro ponta a ponta: ver `docs/operations/local-development.md`.
+- Frontend: `npm test` e `npm run build`, executados em `frontend/`.
 
-- Task 2 ainda precisa de verificação de Compose/PostgreSQL e da situação atual dos avisos de auditoria frontend. O checkpoint anterior registrou Docker indisponível neste ambiente.
-- Não marcar a Task 6 como concluída até os testes ajustados e a verificação completa passarem.
-- O ledger em `.superpowers/sdd/2026-12-02-fundacao-identidade-tenant/progress.md` contém notas antigas de retomada que dizem `main`; a branch atual correta é a indicada acima. Use este handoff mais recente como estado atual.
+## Pendências conhecidas, fora da revisão
+
+- O CI ainda não rodou no GitHub (não houve push).
+- Avisos de auditoria do Vitest/tinypool nas dependências de desenvolvimento do frontend.
+- Limitações registradas no ADR-0001: RLS adiado, auditoria sem proteção no banco, expiração de sessão no padrão do Django.
+- O banco local do Compose contém dados de teste: usuário `admin@demo.local` e os restaurantes Alfa e Beta do roteiro.
