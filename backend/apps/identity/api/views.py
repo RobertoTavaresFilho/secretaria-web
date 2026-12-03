@@ -18,6 +18,7 @@ from apps.identity.services.invitations import accept_invitation, create_invitat
 from apps.identity.services.password_reset import confirm_password_reset, request_password_reset
 from apps.identity.services.sessions import revoke_user_sessions
 from apps.tenants.permissions import CanManageEmployees
+from apps.audit.services import record_event
 from apps.identity.api.throttles import (
     InvitationAcceptThrottle,
     InvitationCreateThrottle,
@@ -44,8 +45,10 @@ def login_view(request):
     user = authenticate(request, email=email, password=serializer.validated_data["password"])
     if user is None or not user.is_active:
         return Response({"detail": "E-mail ou senha inválidos."}, status=status.HTTP_400_BAD_REQUEST)
-    revoke_user_sessions(user)
+    revoked = revoke_user_sessions(user)
     login(request, user)
+    record_event(actor=user, tenant=user.restaurant, action="session.login",
+                 target_type="user", target_id=user.pk, metadata={"sessions_revoked": revoked})
     return Response({"id": user.pk, "email": user.email, "name": user.full_name,
                      "tenantId": user.restaurant_id, "role": user.role})
 
@@ -61,6 +64,9 @@ def me_view(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def logout_view(request):
+    user = request.user
+    record_event(actor=user, tenant=user.restaurant, action="session.logout",
+                 target_type="user", target_id=user.pk)
     logout(request)
     return Response({"status": "logged_out"})
 
@@ -72,13 +78,16 @@ def create_invitation_view(request):
     serializer = InvitationCreateSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     try:
-        create_invitation(
+        invitation, _token = create_invitation(
             tenant=request.user.restaurant,
             invited_by=request.user,
             **serializer.validated_data,
         )
     except ValueError:
         return Response({"detail": "Não foi possível criar o convite."}, status=status.HTTP_400_BAD_REQUEST)
+    record_event(actor=request.user, tenant=request.user.restaurant, action="invitation.created",
+                 target_type="invitation", target_id=invitation.pk,
+                 metadata={"role": invitation.role})
     return Response({"status": "sent"}, status=status.HTTP_201_CREATED)
 
 

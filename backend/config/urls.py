@@ -2,6 +2,8 @@
 from django.http import JsonResponse
 from django.urls import include, path
 
+from apps.audit.api import audit_event_list_view
+
 
 def health(request):
     """Return a minimal liveness response."""
@@ -11,5 +13,6 @@ def health(request):
 urlpatterns = [
     path("api/health/", health, name="health"),
     path("api/auth/", include("apps.identity.api.urls")),
+    path("api/audit-events/", audit_event_list_view, name="audit-event-list"),
     path("api/employees/", include("apps.identity.api.employee_urls")),
 ]

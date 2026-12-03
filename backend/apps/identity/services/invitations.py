@@ -7,6 +7,7 @@ from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
+from apps.audit.services import record_event
 from apps.identity.models import Invitation, User, UserManager
 
 
@@ -65,4 +66,7 @@ def accept_invitation(*, token, password):
         )
         invitation.consumed_at = timezone.now()
         invitation.save(update_fields=["consumed_at"])
+        record_event(actor=user, tenant=invitation.restaurant, action="invitation.accepted",
+                     target_type="invitation", target_id=invitation.pk,
+                     metadata={"role": invitation.role})
         return user

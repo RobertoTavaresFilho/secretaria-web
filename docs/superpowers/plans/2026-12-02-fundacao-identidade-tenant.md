@@ -169,9 +169,9 @@
 **Interfaces:**
 - `record_event(actor, tenant, action, target_type, target_id, metadata) -> AuditEvent`: grava evento com data/hora, resultado e tenant; metadata usa allowlist de campos.
 
-- [ ] Escrever testes para registrar criação/alteração de funcionário, convite, revogação de sessão e falha de autorização, sem senha, token, cookie ou payload pessoal excessivo.
-- [ ] Implementar modelo append-only via API de aplicação e serviço de auditoria; acesso de leitura fica restrito a administradores autorizados e não há endpoint de mutação.
-- [ ] Rodar testes; esperado: eventos identificam ator, tenant, ação e resultado, sem segredos.
+- [x] Escrever testes para registrar criação/alteração de funcionário, convite, revogação de sessão e falha de autorização, sem senha, token, cookie ou payload pessoal excessivo.
+- [x] Implementar modelo append-only via API de aplicação e serviço de auditoria; acesso de leitura fica restrito a administradores autorizados e não há endpoint de mutação.
+- [x] Rodar testes; esperado: eventos identificam ator, tenant, ação e resultado, sem segredos.
 
 ### Task 8: Interface mínima de autenticação e administração de funcionários
 
