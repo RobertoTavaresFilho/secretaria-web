@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: secretaria
+          POSTGRES_USER: secretaria
+          POSTGRES_PASSWORD: ci-database-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U secretaria -d secretaria"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      SECRET_KEY: ci-only-not-a-production-secret
+      DB_NAME: secretaria
+      DB_USER: secretaria
+      DB_PASSWORD: ci-database-password
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e ".[dev]"
+        working-directory: backend
+      # Fails when a model change has no migration.
+      - run: python manage.py makemigrations --check --dry-run
+        working-directory: backend
+      # Fails when a migration cannot be applied to a fresh PostgreSQL database.
+      - run: python manage.py migrate --noinput
+        working-directory: backend
+      - run: python -m pytest -q
+        working-directory: backend
+      - run: ruff check .
+        working-directory: backend
+      # Audit exactly what was installed; the project itself is editable and not on PyPI.
+      - run: |
+          pip freeze --exclude-editable > /tmp/requirements-audit.txt
+          pip-audit --strict --no-deps --disable-pip -r /tmp/requirements-audit.txt
+        working-directory: backend
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm test
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: frontend

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Task 9 end-to-end walkthrough against the running Docker Compose stack,
+# going through the Vite proxy exactly as the browser would.
+set -u
+BASE=http://localhost:5173
+RUN=$(date +%s)
+WORK=$(mktemp -d)
+FAILS=0
+
+check() { # name expected actual
+  if [ "$2" = "$3" ]; then echo "PASS  $1 ($3)"; else echo "FAIL  $1 (expected $2, got $3)"; FAILS=$((FAILS+1)); fi
+}
+csrf() { grep csrftoken "$WORK/$1" | awk '{print $7}' | tail -1; }
+call() { # jar method path [json] -> prints status, body in $WORK/last
+  local jar=$WORK/$1 method=$2 path=$3 data=${4:-}
+  [ -f "$jar" ] || curl -s -c "$jar" -b "$jar" "$BASE/api/auth/csrf/" > /dev/null
+  if [ "$method" = GET ]; then
+    curl -s -o "$WORK/last" -w "%{http_code}" -c "$jar" -b "$jar" "$BASE$path"
+  else
+    curl -s -o "$WORK/last" -w "%{http_code}" -c "$jar" -b "$jar" -X "$method" \
+      -H "Content-Type: application/json" -H "Origin: $BASE" -H "X-CSRFToken: $(csrf "$1")" \
+      ${data:+-d "$data"} "$BASE$path"
+  fi
+}
+last_link() { # pattern -> newest matching link from console e-mails
+  docker compose logs backend --no-log-prefix 2>/dev/null | grep -o "$1[^ ]*" | tail -1
+}
+
+PW=Walkthrough-pass-123
+A_ADMIN=dono-$RUN@alfa.local; B_ADMIN=dono-$RUN@beta.local; A_MGR=gerente-$RUN@alfa.local
+
+echo "== 1. Provisionamento interno de dois restaurantes"
+docker compose exec -T backend python manage.py provision_tenant --name "Alfa $RUN" --slug "alfa-$RUN" --admin-email "$A_ADMIN" > "$WORK/prov-$A_ADMIN" 2>&1
+check "provision alfa" 0 $?
+docker compose exec -T backend python manage.py provision_tenant --name "Beta $RUN" --slug "beta-$RUN" --admin-email "$B_ADMIN" > "$WORK/prov-$B_ADMIN" 2>&1
+check "provision beta" 0 $?
+docker compose exec -T backend python manage.py provision_tenant --name "Dup" --slug "alfa-$RUN" --admin-email "x-$RUN@x.local" > /dev/null 2>&1
+check "provision duplicate slug rejected" 1 $?
+
+echo "== 2. Primeiro acesso do administrador pelo link de definição de senha"
+for who in "$A_ADMIN" "$B_ADMIN"; do
+  link=$(grep -o "/redefinir-senha/confirmar/[^ ]*" "$WORK/prov-$who" | tail -1 | tr -d '')
+  uid=$(echo "$link" | cut -d/ -f4); tok=$(echo "$link" | cut -d/ -f5)
+  check "reset link for $who present" yes "$([ -n "$uid" ] && [ -n "$tok" ] && echo yes || echo no)"
+  check "admin sets password ($who)" 200 "$(call anon POST /api/auth/password-reset/confirm/ "{\"uid\":\"$uid\",\"token\":\"$tok\",\"password\":\"$PW\"}")"
+done
+
+echo "== 3. Login do admin Alfa e convite de gerente"
+check "admin alfa login" 200 "$(call adminA POST /api/auth/login/ "{\"email\":\"$A_ADMIN\",\"password\":\"$PW\"}")"
+check "admin alfa /me" 200 "$(call adminA GET /api/auth/me/)"
+check "invite manager" 201 "$(call adminA POST /api/auth/invitations/ "{\"email\":\"$A_MGR\",\"role\":\"manager\"}")"
+token=$(last_link "/aceitar-convite?token=" | sed 's/.*token=//')
+check "accept invitation" 200 "$(call anon2 POST /api/auth/invitations/accept/ "{\"token\":\"$token\",\"password\":\"$PW\"}")"
+check "invitation token reuse rejected" 400 "$(call anon3 POST /api/auth/invitations/accept/ "{\"token\":\"$token\",\"password\":\"$PW\"}")"
+
+echo "== 4. Sessão única e logout"
+check "manager login (device 1)" 200 "$(call mgr1 POST /api/auth/login/ "{\"email\":\"$A_MGR\",\"password\":\"$PW\"}")"
+check "manager /me device 1" 200 "$(call mgr1 GET /api/auth/me/)"
+check "manager login (device 2)" 200 "$(call mgr2 POST /api/auth/login/ "{\"email\":\"$A_MGR\",\"password\":\"$PW\"}")"
+check "device 1 session revoked" 403 "$(call mgr1 GET /api/auth/me/)"
+check "device 2 still valid" 200 "$(call mgr2 GET /api/auth/me/)"
+check "manager forbidden on employees" 403 "$(call mgr2 GET /api/employees/)"
+check "manager logout" 200 "$(call mgr2 POST /api/auth/logout/)"
+check "after logout /me" 403 "$(call mgr2 GET /api/auth/me/)"
+check "wrong password generic error" 400 "$(call bad POST /api/auth/login/ "{\"email\":\"$A_MGR\",\"password\":\"nope-nope-nope\"}")"
+
+echo "== 5. Isolamento entre restaurantes"
+call adminA GET /api/employees/ > /dev/null
+alfa_ids=$(grep -o '"id":[0-9]*' "$WORK/last" | cut -d: -f2 | tr '\n' ' ')
+check "admin alfa sees 2 employees" 2 "$(echo $alfa_ids | wc -w)"
+check "admin beta login" 200 "$(call adminB POST /api/auth/login/ "{\"email\":\"$B_ADMIN\",\"password\":\"$PW\"}")"
+call adminB GET "/api/employees/?tenant_id=1" > /dev/null
+check "admin beta list ignores tenant_id param (1 employee)" 1 "$(grep -o '"id":[0-9]*' "$WORK/last" | wc -l)"
+for id in $alfa_ids; do
+  check "beta GET alfa employee $id" 404 "$(call adminB GET /api/employees/$id/)"
+  check "beta PATCH alfa employee $id" 404 "$(call adminB PATCH /api/employees/$id/ '{"is_active":false}')"
+  check "beta revoke alfa sessions $id" 404 "$(call adminB POST /api/employees/$id/revoke-sessions/)"
+done
+call adminA GET /api/employees/ > /dev/null
+check "alfa employees still active" 0 "$(grep -c '"is_active":false' "$WORK/last")"
+
+echo "== 6. Auditoria"
+call adminA GET /api/audit-events/ > /dev/null
+for action in tenant.provisioned invitation.created invitation.accepted session.login session.logout authorization.denied; do
+  check "audit has $action" yes "$(grep -q "\"$action\"" "$WORK/last" && echo yes || echo no)"
+done
+check "audit has no password" 0 "$(grep -c "$PW" "$WORK/last")"
+
+rm -rf "$WORK"
+echo "== RESULT: $FAILS failure(s)"
+exit $FAILS

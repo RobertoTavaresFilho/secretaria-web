@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+backend/.venv/
+backend/.pytest_cache/
+.venv/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Editors
+.vscode/
+.idea/
+# Build artifacts and local agent workspace
+backend/build/
+.superpowers/

@@ -56,17 +56,18 @@
 **Interfaces:**
 - Produces: módulos Django `tenants`, `identity`, `audit`; frontend React montado em `#root`; decisão registrada para monólito modular, PostgreSQL compartilhado/schema compartilhado, `tenant_id` e sessão HttpOnly.
 
-- [ ] Escrever o ADR com decisão, contexto, consequências e limites, incluindo RLS como defesa adicional a avaliar antes de ativar.
-- [ ] Criar o teste de fumaça do backend que importa a configuração Django e responde `200` no endpoint `/api/health/`.
-- [ ] Criar o teste de fumaça frontend que monta `App` e encontra o título acessível `Secretária Web`.
-- [ ] Inicializar Django e Vite com a estrutura descrita e disponibilizar os dois endpoints/telas mínimas.
-- [ ] Executar `cd backend; python manage.py check` e `cd frontend; npm run build`; ambos devem terminar sem erros.
+- [x] Escrever o ADR com decisão, contexto, consequências e limites, incluindo RLS como defesa adicional a avaliar antes de ativar.
+- [x] Criar o teste de fumaça do backend que importa a configuração Django e responde `200` no endpoint `/api/health/`.
+- [x] Criar o teste de fumaça frontend que monta `App` e encontra o título acessível `Secretária Web`.
+- [x] Inicializar Django e Vite com a estrutura descrita e disponibilizar os dois endpoints/telas mínimas.
+- [x] Executar `cd backend; python manage.py check` e `cd frontend; npm run build`; ambos devem terminar sem erros.
 
 ### Task 2: Ambiente local, banco, pipeline e observabilidade básica
 
 **Files:**
 - Create: `compose.yaml`, `.env.example`
 - Create: `.github/workflows/ci.yml`
+- Modify: backend/pyproject.toml and frontend/package.json for dependency audit/static analysis tooling
 - Create: `backend/config/settings/development.py`, `backend/config/settings/test.py`
 - Create: `backend/config/logging.py`, `docs/operations/local-development.md`, `docs/operations/database-backup.md`
 
@@ -79,7 +80,7 @@
 - [ ] Configurar healthchecks e volumes persistentes para PostgreSQL/Redis e ligar o Django ao PostgreSQL por variáveis de ambiente.
 - [ ] Adicionar configuração de logging estruturado com filtros para senhas, tokens, cookies e cabeçalhos de autorização.
 - [ ] Documentar backup e restauração PostgreSQL com `pg_dump`/`pg_restore`, incluindo teste de restauração em banco local descartável.
-- [ ] Configurar CI GitHub Actions para instalar dependências, aplicar migrations de teste, rodar testes backend/frontend e buildar frontend.
+- [ ] Configurar CI GitHub Actions para instalar dependências, aplicar migrations de teste, rodar testes backend/frontend e buildar frontend; incluir auditoria de dependências e análise estática conforme RNF-SEC-010. Resolver os avisos críticos/altos existentes que fizerem a pipeline falhar.
 
 ### Task 3: Modelo de tenant, usuário e associação
 
@@ -92,10 +93,10 @@
 **Interfaces:**
 - Produces: `Restaurant(id, name, slug, status, created_at)`; `User(email, password, is_active, ...)`; associação obrigatória `User.restaurant_id`; e-mail normalizado e único globalmente.
 
-- [ ] Escrever testes para criação de restaurante, unicidade global de e-mail (incluindo variação de maiúsculas/minúsculas) e impossibilidade de usuário sem restaurante.
-- [ ] Executar `cd backend; python -m pytest apps/tenants/tests/test_models.py apps/identity/tests/test_models.py -q`; esperado: testes falham antes dos modelos.
-- [ ] Implementar modelos Django, manager de usuário customizado, constraints de banco e migrações iniciais.
-- [ ] Rodar os testes novamente e `python manage.py makemigrations --check --dry-run`; esperado: testes passam e nenhuma migração pendente.
+- [x] Escrever testes para criação de restaurante, unicidade global de e-mail (incluindo variação de maiúsculas/minúsculas) e impossibilidade de usuário sem restaurante.
+- [x] Executar `cd backend; python -m pytest apps/tenants/tests/test_models.py apps/identity/tests/test_models.py -q`; esperado: testes falham antes dos modelos.
+- [x] Implementar modelos Django, manager de usuário customizado, constraints de banco e migrações iniciais.
+- [x] Rodar os testes novamente e `python manage.py makemigrations --check --dry-run`; esperado: testes passam e nenhuma migração pendente.
 
 ### Task 4: Provisionamento interno, convites e recuperação de senha
 
@@ -111,12 +112,12 @@
 - `POST /api/auth/invitations/accept/`: aceita token de uso único, define senha e ativa usuário.
 - `POST /api/auth/password-reset/` e `POST /api/auth/password-reset/confirm/`: fluxo seguro de redefinição.
 
-- [ ] Escrever testes para convite válido, expirado, reutilizado, revogado, associação ao tenant correto e perfil inválido.
-- [ ] Executar testes de convite e observar falha antes da implementação.
+- [x] Escrever testes para convite válido, expirado, reutilizado, revogado, associação ao tenant correto e perfil inválido.
+- [x] Executar testes de convite e observar falha antes da implementação.
 - [ ] Implementar token assinado, de uso único e com validade configurável (padrão técnico inicial: 24 horas); e-mail enviado pelo backend configurável, com backend local de desenvolvimento.
-- [ ] Escrever testes para recuperação válida e resposta indistinguível para e-mail existente/inexistente.
-- [ ] Implementar endpoints com rate limit configurável e sem revelar existência da conta.
-- [ ] Rodar testes de convite/recuperação; esperado: todos passam e token consumido não pode ser reutilizado.
+- [x] Escrever testes para recuperação válida e resposta indistinguível para e-mail existente/inexistente.
+- [x] Implementar endpoints com rate limit configurável e sem revelar existência da conta.
+- [x] Rodar testes de convite/recuperação; esperado: todos passam e token consumido não pode ser reutilizado.
 
 ### Task 5: Login, sessão única e logout
 
@@ -131,11 +132,13 @@
 - `POST /api/auth/logout/`: invalida sessão corrente.
 - `GET /api/auth/me/`: retorna identidade, tenant e perfil autenticados.
 
-- [ ] Escrever testes para login válido/inválido, cookie seguro, CSRF, sessão única, logout e recusa de sessão anterior.
-- [ ] Executar testes e observar falha antes da implementação.
-- [ ] Configurar Django session middleware e autenticação DRF compatível com cookie same-site e proteção CSRF; manter frontend e API no mesmo site.
-- [ ] Implementar rotação/revogação de sessão no login e logout e registrar dados técnicos mínimos de auditoria sem gravar segredo de sessão.
-- [ ] Rodar testes; esperado: sessão antiga falha após novo login e logout, sessão corrente acessa `/me/`.
+- [x] Escrever testes para login válido/inválido, cookie seguro, CSRF, sessão única, logout e recusa de sessão anterior.
+- [x] Executar testes e observar falha antes da implementação.
+- [x] Configurar Django session middleware e autenticação DRF compatível com cookie same-site e proteção CSRF; manter frontend e API no mesmo site.
+- [x] Implementar rotação/revogação de sessão no login e logout e registrar dados técnicos mínimos de auditoria sem gravar segredo de sessão.
+- [x] Rodar testes; esperado: sessão antiga falha após novo login e logout, sessão corrente acessa `/me/`.
+
+**Checkpoint de execução (02/12/2026):** Tasks 1, 3 e 4 concluídas e verificadas; Task 5 está em RED, com os testes de login/sessão já escritos e falhando porque as rotas `/csrf/`, `/login/`, `/me/` e `/logout/` ainda não existem. Retomar pela implementação de sessão em `backend/apps/identity/`. A suíte mais recente antes da Task 5 tinha 21 testes backend passando; `manage.py check` e `makemigrations --check --dry-run` passaram. `npm test -- --run` (1 teste) e `npm run build` passaram. O Compose ainda não foi validado: o processo do Codex não encontra o comando `docker`, embora o usuário confirme que Docker está instalado e funcionando em seu ambiente.
 
 ### Task 6: Permissões no backend e isolamento de tenant
 
@@ -149,12 +152,12 @@
 - `TenantScopedQuerySet.for_user(user)`: filtra por `user.restaurant_id` e falha fechado se tenant não existir.
 - Classes de permissão DRF para `admin`, `manager`, `attendant`, com permissões conforme §7 do PRD.
 
-- [ ] Escrever testes negativos com dois tenants para listar, obter, alterar e excluir IDs pertencentes ao outro tenant; escrever matriz positiva/negativa dos três perfis.
-- [ ] Executar testes e observar falha antes da implementação.
-- [ ] Implementar contexto e queryset escopado; não aceitar tenant de corpo, query string, header não autenticado ou parâmetro de ferramenta.
-- [ ] Aplicar permissões no backend; responder `404` para objeto fora do escopo e `403` para ação proibida no tenant atual.
-- [ ] Avaliar no ADR e implementar RLS somente se o contexto transacional e pooling garantirem isolamento; caso contrário, documentar decisão de adiamento e manter escopo obrigatório na aplicação.
-- [ ] Rodar testes de isolamento e permissões; esperado: nenhuma leitura/alteração cruzada e nenhuma ação proibida executada.
+- [x] Escrever testes negativos com dois tenants para listar, obter, alterar e excluir IDs pertencentes ao outro tenant; escrever matriz positiva/negativa dos três perfis.
+- [x] Executar testes e observar falha antes da implementação.
+- [x] Implementar contexto e queryset escopado; não aceitar tenant de corpo, query string, header não autenticado ou parâmetro de ferramenta.
+- [x] Aplicar permissões no backend; responder `404` para objeto fora do escopo e `403` para ação proibida no tenant atual.
+- [x] Avaliar no ADR e implementar RLS somente se o contexto transacional e pooling garantirem isolamento; caso contrário, documentar decisão de adiamento e manter escopo obrigatório na aplicação.
+- [x] Rodar testes de isolamento e permissões; esperado: nenhuma leitura/alteração cruzada e nenhuma ação proibida executada.
 
 ### Task 7: Auditoria de ações sensíveis
 
@@ -166,9 +169,9 @@
 **Interfaces:**
 - `record_event(actor, tenant, action, target_type, target_id, metadata) -> AuditEvent`: grava evento com data/hora, resultado e tenant; metadata usa allowlist de campos.
 
-- [ ] Escrever testes para registrar criação/alteração de funcionário, convite, revogação de sessão e falha de autorização, sem senha, token, cookie ou payload pessoal excessivo.
-- [ ] Implementar modelo append-only via API de aplicação e serviço de auditoria; acesso de leitura fica restrito a administradores autorizados e não há endpoint de mutação.
-- [ ] Rodar testes; esperado: eventos identificam ator, tenant, ação e resultado, sem segredos.
+- [x] Escrever testes para registrar criação/alteração de funcionário, convite, revogação de sessão e falha de autorização, sem senha, token, cookie ou payload pessoal excessivo.
+- [x] Implementar modelo append-only via API de aplicação e serviço de auditoria; acesso de leitura fica restrito a administradores autorizados e não há endpoint de mutação.
+- [x] Rodar testes; esperado: eventos identificam ator, tenant, ação e resultado, sem segredos.
 
 ### Task 8: Interface mínima de autenticação e administração de funcionários
 
@@ -181,10 +184,10 @@
 - `AuthProvider` consome `/api/auth/me/`, login e logout com credenciais same-origin e CSRF.
 - `EmployeesPage` lista e convida usuários apenas se `/api/auth/me/` retornar perfil administrador.
 
-- [ ] Escrever testes acessíveis para login, erros, rota protegida, logout e ocultar/recusar administração para gerente/atendente.
-- [ ] Executar testes e observar falha antes de construir as telas.
-- [ ] Implementar páginas responsivas em português brasileiro com estados de carregamento, erro e vazio; incluir token de convite na página de criação de senha.
-- [ ] Rodar testes e `npm run build`; esperado: fluxos básicos cobertos e build sem erros.
+- [x] Escrever testes acessíveis para login, erros, rota protegida, logout e ocultar/recusar administração para gerente/atendente.
+- [x] Executar testes e observar falha antes de construir as telas.
+- [x] Implementar páginas responsivas em português brasileiro com estados de carregamento, erro e vazio; incluir token de convite na página de criação de senha.
+- [x] Rodar testes e `npm run build`; esperado: fluxos básicos cobertos e build sem erros.
 
 ### Task 9: Revisão integrada e documentação operacional
 
@@ -193,11 +196,11 @@
 - Modify: `docs/architecture/adr-0001-stack-and-tenant-isolation.md`
 - Modify: `.github/workflows/ci.yml`
 
-- [ ] Executar suíte backend com PostgreSQL real em container e suíte frontend.
-- [ ] Executar `docker compose up --build` e percorrer provisionamento interno, convite, primeiro acesso, login/logout, sessão única e isolamento com dois tenants.
-- [ ] Confirmar que pipeline CI executa os mesmos comandos e falha em teste quebrado ou migração inválida.
-- [ ] Atualizar documentação de execução, backup e restauração com comandos que foram verificados.
-- [ ] Registrar limitações restantes: hospedagem/provedor de e-mail, RLS se adiado, expiração definitiva de sessão e decisões pendentes do PRD.
+- [x] Executar suíte backend com PostgreSQL real em container e suíte frontend.
+- [x] Executar `docker compose up --build` e percorrer provisionamento interno, convite, primeiro acesso, login/logout, sessão única e isolamento com dois tenants.
+- [x] Confirmar que pipeline CI executa os mesmos comandos e falha em teste quebrado ou migração inválida.
+- [x] Atualizar documentação de execução, backup e restauração com comandos que foram verificados.
+- [x] Registrar limitações restantes: hospedagem/provedor de e-mail, RLS se adiado, expiração definitiva de sessão e decisões pendentes do PRD.
 
 ## Self-review
 

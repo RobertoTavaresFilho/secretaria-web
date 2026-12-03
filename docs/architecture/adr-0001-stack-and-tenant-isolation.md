@@ -1,0 +1,69 @@
+# ADR-0001: Stack e isolamento por tenant
+
+- **Status:** Aceita para a fundação E0/E1
+- **Data:** 2026-12-02
+
+## Contexto
+
+A Secretaria Web atenderá vários restaurantes, com dados e funcionários associados a cada restaurante. O primeiro incremento precisa estabelecer uma base executável e contratos de arquitetura antes de implementar autenticação, autorização e dados operacionais. O PRD recomenda Django REST Framework, React e PostgreSQL. A aplicação será mantida como um produto único, sem necessidade atual de separar serviços.
+
+## Decisão
+
+Adotar um monólito modular em um monorepo:
+
+- API em Python com Django e Django REST Framework.
+- Interface em React, TypeScript e Vite.
+- PostgreSQL como banco de produção previsto.
+- Módulos de domínio separados para tenants, identity e audit.
+- Banco e schema compartilhados entre restaurantes. Entidades pertencentes a um restaurante carregarão tenant_id.
+- O tenant efetivo será derivado no servidor da identidade autenticada e de sua associação ao restaurante. Um tenant_id fornecido pelo cliente não selecionará o escopo.
+- A sessão da aplicação web usará cookie HttpOnly; as operações autenticadas também precisarão respeitar CSRF e as políticas de cookie apropriadas ao ambiente.
+- A autorização será aplicada no servidor, com consultas e comandos limitados ao tenant autenticado.
+- PostgreSQL Row-Level Security (RLS) será avaliado como defesa adicional. Não será habilitado na fundação: sua adoção depende de demonstrar propagação segura do contexto por transações, conexões pooled, comandos e tarefas assíncronas.
+
+## Consequências
+
+- Uma única aplicação pode evoluir com módulos e responsabilidades explícitos, mantendo simples a execução e a implantação inicial.
+- O esquema compartilhado reduz o custo operacional e permite migrações comuns. Toda consulta e escrita de dados de restaurante deverá aplicar escopo de tenant de forma obrigatória.
+- O contexto de tenant é responsabilidade do backend. O frontend pode transportar identificadores para navegação, mas eles não são autoridade de isolamento.
+- Sessões em cookie HttpOnly reduzem a exposição do token a JavaScript; CSRF precisa ser tratado antes dos endpoints autenticados.
+- RLS pode reduzir o impacto de uma falha de consulta na aplicação, mas cria requisitos operacionais para contexto transacional e pooling que ainda não foram validados.
+
+## Limites e pontos de revisão
+
+Esta decisão não implementa ainda modelos, autenticação, permissões, sessões, auditoria, PostgreSQL ou RLS. O primeiro endpoint de saúde e a tela inicial são apenas uma fundação executável. A configuração atual de desenvolvimento usa SQLite; PostgreSQL será preparado na tarefa de ambiente local. A matriz de permissões e parâmetros de sessão continuam vinculados ao PRD e às tarefas posteriores.
+
+Revisar a decisão de RLS durante a implementação de isolamento (Task 6), com testes que cubram conexões pooled e operações assíncronas. Só habilitá-la quando o contexto do tenant puder ser fixado e limpo sem risco de vazamento entre requisições.
+## Revisão de RLS (Task 6, 2026-12-02)
+
+**Decisão: RLS adiado.** O isolamento continua obrigatório na camada de aplicação:
+
+- `apps.tenants.context.get_current_tenant` deriva o restaurante somente do usuário autenticado; `tenant_id` em query string, corpo ou cabeçalho é ignorado.
+- `apps.tenants.querysets.TenantScopedQuerySet.for_user` filtra por `restaurant_id` do usuário e falha fechado (queryset vazio) sem usuário autenticado ou sem restaurante.
+- Endpoints de objetos do restaurante (ex.: `/api/employees/<id>/`) buscam o objeto dentro do queryset escopado e respondem `404` quando ele pertence a outro tenant; perfis sem a capacidade recebem `403` antes de qualquer leitura ou alteração.
+
+Motivos do adiamento: o ambiente de verificação ainda não executa PostgreSQL real (Docker indisponível no ambiente de execução do plano), não há pooling (PgBouncer) definido para validar `SET LOCAL` por transação, e ainda não existem tarefas Celery que precisariam propagar o contexto. Habilitar RLS sem esses testes criaria falsa sensação de segurança ou falhas intermitentes.
+
+Critérios para reabrir: PostgreSQL real no CI; política de pooling definida; middleware que execute `SET LOCAL app.tenant_id` dentro de `ATOMIC_REQUESTS`; testes provando que uma conexão reaproveitada não herda o tenant anterior e que tarefas assíncronas definem o contexto explicitamente.
+
+## Estado ao fim da fundação E0/E1 (2026-12-02)
+
+Implementado e verificado com PostgreSQL 17 no Docker Compose:
+
+- isolamento por tenant na aplicação;
+- sessão única;
+- convites e redefinição de senha;
+- auditoria que só aceita inclusão;
+- administração de funcionários;
+- roteiro ponta a ponta com dois restaurantes.
+
+Limitações conhecidas:
+
+- **RLS adiado** (ver seção anterior). Uma consulta que esqueça o escopo do tenant não tem barreira no banco.
+- **A auditoria só impede alterações na aplicação.** Não há trigger no banco; SQL direto ainda altera ou exclui eventos.
+- **Expiração de sessão:** usa o padrão do Django (2 semanas, `SESSION_COOKIE_AGE`). O prazo definitivo e o timeout por inatividade continuam pendentes no PRD.
+- **Desempenho da revogação de sessões:** `revoke_user_sessions` percorre as sessões ativas do banco. É suficiente para o volume inicial; volumes maiores pedem um índice por usuário (por exemplo, uma tabela de vínculo usuário–sessão).
+- **E-mail e hospedagem:** o provedor de e-mail e a hospedagem não foram escolhidos. Em desenvolvimento os e-mails saem no console. `FRONTEND_URL` precisa ser configurada em cada ambiente.
+- **Tempo de resposta da redefinição de senha:** o e-mail é enviado de forma síncrona apenas quando a conta existe. Com SMTP real, a diferença de tempo pode revelar se a conta existe. Isso se resolve quando o envio de e-mails passar para a fila assíncrona (Celery).
+- **Pendências do PRD:** MFA administrativo, política de retenção (DP-015), cadastro público e painel de superadministrador continuam fora do escopo.
+- **CI:** o pipeline foi validado localmente em container com os mesmos comandos, mas ainda não rodou no GitHub. Há avisos de auditoria em dependências de desenvolvimento do frontend (Vitest/tinypool); o CI audita apenas as dependências de produção.
