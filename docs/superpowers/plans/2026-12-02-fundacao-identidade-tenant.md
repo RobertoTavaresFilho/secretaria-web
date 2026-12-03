@@ -184,10 +184,10 @@
 - `AuthProvider` consome `/api/auth/me/`, login e logout com credenciais same-origin e CSRF.
 - `EmployeesPage` lista e convida usuários apenas se `/api/auth/me/` retornar perfil administrador.
 
-- [ ] Escrever testes acessíveis para login, erros, rota protegida, logout e ocultar/recusar administração para gerente/atendente.
-- [ ] Executar testes e observar falha antes de construir as telas.
-- [ ] Implementar páginas responsivas em português brasileiro com estados de carregamento, erro e vazio; incluir token de convite na página de criação de senha.
-- [ ] Rodar testes e `npm run build`; esperado: fluxos básicos cobertos e build sem erros.
+- [x] Escrever testes acessíveis para login, erros, rota protegida, logout e ocultar/recusar administração para gerente/atendente.
+- [x] Executar testes e observar falha antes de construir as telas.
+- [x] Implementar páginas responsivas em português brasileiro com estados de carregamento, erro e vazio; incluir token de convite na página de criação de senha.
+- [x] Rodar testes e `npm run build`; esperado: fluxos básicos cobertos e build sem erros.
 
 ### Task 9: Revisão integrada e documentação operacional
 

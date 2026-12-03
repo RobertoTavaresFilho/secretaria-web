@@ -36,8 +36,7 @@ def test_password_reset_confirm_changes_password_once(client):
     )
     client.post("/api/auth/password-reset/", {"email": user.email}, format="json")
     message = mail.outbox[-1].body
-    uid, token_with_text = message.split("/confirm/")[1].split("/", 1)
-    token = token_with_text.split()[0]
+    uid, token = message.split("/confirmar/")[1].split()[0].split("/", 1)
 
     result = client.post(
         "/api/auth/password-reset/confirm/",

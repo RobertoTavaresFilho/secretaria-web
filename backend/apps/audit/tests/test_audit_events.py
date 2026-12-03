@@ -97,7 +97,7 @@ def test_invitation_created_and_accepted_are_audited_without_token(setup):
         "/api/auth/invitations/", {"email": "new@example.com", "role": "attendant"}, format="json"
     )
     assert response.status_code == 201
-    token = mail.outbox[0].body.rsplit(" ", 1)[-1].strip()
+    token = mail.outbox[0].body.split("?token=")[1].split()[0]
 
     accept_invitation(token=token, password="A-safe-password-123")
 

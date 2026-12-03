@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from apps.audit.services import record_event
 from apps.identity.models import Invitation, User, UserManager
+from apps.identity.services.links import frontend_link
 
 
 def create_invitation(*, tenant, email, role, invited_by=None):
@@ -40,7 +41,11 @@ def create_invitation(*, tenant, email, role, invited_by=None):
         )
     send_mail(
         subject="Convite para acessar a Secretaria Web",
-        message=f"Use o token a seguir para criar sua senha: {token}",
+        message=(
+            "Você foi convidado para acessar a Secretaria Web.\n"
+            f"Crie sua senha em: {frontend_link('aceitar-convite')}?token={token}\n"
+            "O link vale por tempo limitado e só pode ser usado uma vez."
+        ),
         from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
         recipient_list=[normalized_email],
         fail_silently=False,

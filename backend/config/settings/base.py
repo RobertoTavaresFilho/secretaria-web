@@ -29,6 +29,8 @@ REST_FRAMEWORK = {
         "password_reset_confirm": os.environ.get("PASSWORD_RESET_CONFIRM_RATE", "10/hour"),
     },
 }
+# Public URL of the web app, used to build links in e-mails.
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
 PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", "3600"))
 
 MIDDLEWARE = [

@@ -5,6 +5,7 @@ from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 
 from apps.identity.models import User
+from apps.identity.services.links import frontend_link
 
 
 def request_password_reset(email):
@@ -16,7 +17,11 @@ def request_password_reset(email):
     token = default_token_generator.make_token(user)
     send_mail(
         subject="Redefinição de senha da Secretaria Web",
-        message=f"Acesse /confirm/{uid}/{token} para redefinir sua senha.",
+        message=(
+            "Para redefinir sua senha, acesse:\n"
+            f"{frontend_link(f'redefinir-senha/confirmar/{uid}/{token}')}\n"
+            "Se você não pediu a redefinição, ignore este e-mail."
+        ),
         from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
         recipient_list=[user.email],
         fail_silently=False,
