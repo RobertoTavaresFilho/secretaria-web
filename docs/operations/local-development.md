@@ -84,6 +84,14 @@ Para usar PostgreSQL local fora do Compose, configure `DB_NAME`, `DB_USER`, `DB_
 
 - `config.settings.development`: padrão do `manage.py`, destinado somente ao desenvolvimento.
 - `config.settings.test`: testes rápidos em SQLite; muda para PostgreSQL quando `DB_HOST` estiver configurado.
-- `config.settings.production`: falha se `SECRET_KEY` ou `DB_PASSWORD` estiver ausente ou se `DEBUG=true`.
+- `config.settings.production`: padrão de `wsgi.py` e `asgi.py`. Falha ao iniciar se:
+  - `SECRET_KEY` ou `DB_PASSWORD` estiver ausente, ou `DEBUG=true`;
+  - `ALLOWED_HOSTS` (lista separada por vírgulas) estiver vazia;
+  - `FRONTEND_URL` não for uma URL `https` pública (localhost é recusado). A origem dela vira `CSRF_TRUSTED_ORIGINS`;
+  - `REDIS_URL` estiver ausente. Os contadores de limite de tentativas ficam no Redis, compartilhados entre processos.
+- `NUM_PROXIES`: número de proxies reversos confiáveis à frente da aplicação. O padrão é `0`: `X-Forwarded-For` é ignorado, e um cliente não consegue trocar de identidade para escapar dos limites. Com valor maior que zero, a produção também confia em `X-Forwarded-Proto` (`SECURE_PROXY_SSL_HEADER`).
+- Limites de tentativas: login 10/minuto por endereço (`LOGIN_RATE`) e 20/hora por conta (`LOGIN_ACCOUNT_RATE`); redefinição de senha, aceite e criação de convite também têm limite. Respostas acima do limite retornam HTTP 429.
+- Política de senha: mínimo de 12 caracteres e pelo menos 6 caracteres diferentes. Senhas comuns, só numéricas ou parecidas com o e-mail são recusadas. Vale para o aceite de convite e para a redefinição de senha.
+- SMTP: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` e `DEFAULT_FROM_EMAIL`.
 
 Nunca versione `.env`, tokens, senhas ou chaves reais. Logs são JSON e o filtro remove valores associados a password, token, secret key, cookie, authorization e bearer token.

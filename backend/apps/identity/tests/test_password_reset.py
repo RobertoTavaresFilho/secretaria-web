@@ -54,3 +54,58 @@ def test_password_reset_confirm_changes_password_once(client):
         format="json",
     )
     assert rejected.status_code == 400
+
+
+@pytest.mark.django_db
+def test_password_reset_completion_is_audited(client):
+    from apps.audit.models import AuditEvent
+
+    tenant = Restaurant.objects.create(name="Restaurante", slug="restaurante")
+    user = User.objects.create_user(
+        email="user@example.com", password="Initial-password-123", restaurant=tenant, is_active=True
+    )
+    client.post("/api/auth/password-reset/", {"email": user.email}, format="json")
+    uid, token = mail.outbox[-1].body.split("/confirmar/")[1].split()[0].split("/", 1)
+
+    client.post(
+        "/api/auth/password-reset/confirm/",
+        {"uid": uid, "token": token, "password": "New-safe-password-123"},
+        format="json",
+    )
+
+    event = AuditEvent.objects.get(action="password.reset_completed")
+    assert event.actor == user
+    assert event.restaurant == tenant
+    assert event.result == AuditEvent.Result.SUCCESS
+
+
+@pytest.mark.django_db
+def test_password_reset_rejects_weak_password(client):
+    tenant = Restaurant.objects.create(name="Restaurante", slug="restaurante")
+    user = User.objects.create_user(
+        email="user@example.com", password="Initial-password-123", restaurant=tenant, is_active=True
+    )
+    client.post("/api/auth/password-reset/", {"email": user.email}, format="json")
+    uid, token = mail.outbox[-1].body.split("/confirmar/")[1].split()[0].split("/", 1)
+
+    response = client.post(
+        "/api/auth/password-reset/confirm/",
+        {"uid": uid, "token": token, "password": "123456789012"},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    user.refresh_from_db()
+    assert user.check_password("Initial-password-123")
+
+
+@pytest.mark.django_db
+def test_password_reset_request_is_rate_limited(client):
+    statuses = [
+        client.post("/api/auth/password-reset/", {"email": f"x{n}@example.com"}, format="json")
+        .status_code
+        for n in range(6)
+    ]
+
+    assert statuses[:5] == [200] * 5
+    assert statuses[5] == 429

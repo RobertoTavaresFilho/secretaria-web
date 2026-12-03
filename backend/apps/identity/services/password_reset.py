@@ -4,6 +4,7 @@ from django.core.mail import send_mail
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 
+from apps.audit.services import record_event
 from apps.identity.models import User
 from apps.identity.services.links import frontend_link
 
@@ -45,5 +46,10 @@ def confirm_password_reset(*, uid, token, password):
         validate_password(password, user)
     except ValidationError as exc:
         raise ValueError("A senha não atende aos critérios mínimos.") from exc
-    user.set_password(password)
-    user.save(update_fields=["password"])
+    from django.db import transaction
+
+    with transaction.atomic():
+        user.set_password(password)
+        user.save(update_fields=["password"])
+        record_event(actor=user, tenant=user.restaurant, action="password.reset_completed",
+                     target_type="user", target_id=user.pk)

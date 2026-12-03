@@ -3,13 +3,19 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.audit.services import record_event
 from apps.identity.models import Invitation, User, UserManager
 from apps.identity.services.links import frontend_link
+
+
+class WeakPasswordError(ValueError):
+    """The chosen password does not meet the password policy."""
 
 
 def create_invitation(*, tenant, email, role, invited_by=None):
@@ -62,13 +68,22 @@ def accept_invitation(*, token, password):
             raise ValueError("Convite inválido ou expirado.") from exc
         if not invitation.is_usable():
             raise ValueError("Convite inválido ou expirado.")
-        user = User.objects.create_user(
-            email=invitation.email,
-            password=password,
-            restaurant=invitation.restaurant,
-            role=invitation.role,
-            is_active=True,
-        )
+        try:
+            validate_password(password, User(email=invitation.email))
+        except ValidationError as exc:
+            raise WeakPasswordError("A senha não atende aos critérios mínimos.") from exc
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    email=invitation.email,
+                    password=password,
+                    restaurant=invitation.restaurant,
+                    role=invitation.role,
+                    is_active=True,
+                )
+        except IntegrityError as exc:
+            # The e-mail already has an account (e.g. it accepted another tenant's invite).
+            raise ValueError("Convite inválido ou expirado.") from exc
         invitation.consumed_at = timezone.now()
         invitation.save(update_fields=["consumed_at"])
         record_event(actor=user, tenant=invitation.restaurant, action="invitation.accepted",

@@ -64,5 +64,6 @@ Limitações conhecidas:
 - **Expiração de sessão:** usa o padrão do Django (2 semanas, `SESSION_COOKIE_AGE`). O prazo definitivo e o timeout por inatividade continuam pendentes no PRD.
 - **Desempenho da revogação de sessões:** `revoke_user_sessions` percorre as sessões ativas do banco. É suficiente para o volume inicial; volumes maiores pedem um índice por usuário (por exemplo, uma tabela de vínculo usuário–sessão).
 - **E-mail e hospedagem:** o provedor de e-mail e a hospedagem não foram escolhidos. Em desenvolvimento os e-mails saem no console. `FRONTEND_URL` precisa ser configurada em cada ambiente.
+- **Tempo de resposta da redefinição de senha:** o e-mail é enviado de forma síncrona apenas quando a conta existe. Com SMTP real, a diferença de tempo pode revelar se a conta existe. Isso se resolve quando o envio de e-mails passar para a fila assíncrona (Celery).
 - **Pendências do PRD:** MFA administrativo, política de retenção (DP-015), cadastro público e painel de superadministrador continuam fora do escopo.
 - **CI:** o pipeline foi validado localmente em container com os mesmos comandos, mas ainda não rodou no GitHub. Há avisos de auditoria em dependências de desenvolvimento do frontend (Vitest/tinypool); o CI audita apenas as dependências de produção.

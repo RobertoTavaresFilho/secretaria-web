@@ -99,3 +99,50 @@ def test_only_tenant_admin_can_send_invitation_and_client_cannot_select_tenant(t
     )
     assert response.status_code == 201
     assert Invitation.objects.get(email="staff@example.com").restaurant == tenant
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("weak_password", ["123456789012", "password1234", "aaaaaaaaaaaa"])
+def test_invitation_acceptance_rejects_weak_password(tenant, weak_password):
+    invitation, token = create_invitation(
+        tenant=tenant, email="weak@example.com", role=User.Role.ATTENDANT
+    )
+
+    response = APIClient().post(
+        "/api/auth/invitations/accept/", {"token": token, "password": weak_password},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "A senha não atende aos critérios mínimos."}
+    assert not User.objects.filter(email="weak@example.com").exists()
+    invitation.refresh_from_db()
+    assert invitation.consumed_at is None
+
+
+@pytest.mark.django_db
+def test_accepting_second_tenant_invitation_for_existing_account_returns_400(tenant):
+    other = Restaurant.objects.create(name="Outro", slug="outro")
+    _first, first_token = create_invitation(
+        tenant=tenant, email="shared@example.com", role=User.Role.ATTENDANT
+    )
+    second, second_token = create_invitation(
+        tenant=other, email="shared@example.com", role=User.Role.MANAGER
+    )
+    client = APIClient()
+    accepted = client.post(
+        "/api/auth/invitations/accept/",
+        {"token": first_token, "password": "A-safe-password-123"}, format="json",
+    )
+
+    response = client.post(
+        "/api/auth/invitations/accept/",
+        {"token": second_token, "password": "Another-safe-password-123"}, format="json",
+    )
+
+    assert accepted.status_code == 200
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Convite inválido ou expirado."}
+    assert User.objects.get(email="shared@example.com").restaurant == tenant
+    second.refresh_from_db()
+    assert second.consumed_at is None

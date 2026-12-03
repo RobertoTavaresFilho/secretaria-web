@@ -58,3 +58,33 @@ def test_login_requires_csrf(credentials):
     response = client.post("/api/auth/login/", credentials, format="json")
 
     assert response.status_code == 403
+
+
+@pytest.mark.django_db
+def test_login_is_rate_limited_per_client_even_with_rotating_forwarded_for(credentials):
+    client = APIClient()
+    statuses = [
+        client.post(
+            "/api/auth/login/", {"email": credentials["email"], "password": "wrong"},
+            format="json", HTTP_X_FORWARDED_FOR=f"203.0.113.{attempt}",
+        ).status_code
+        for attempt in range(11)
+    ]
+
+    assert statuses[:10] == [400] * 10
+    assert statuses[10] == 429
+
+
+@pytest.mark.django_db
+def test_login_is_rate_limited_per_account_across_addresses(credentials):
+    client = APIClient()
+    statuses = [
+        client.post(
+            "/api/auth/login/", {"email": credentials["email"].upper(), "password": "wrong"},
+            format="json", REMOTE_ADDR=f"198.51.100.{attempt}",
+        ).status_code
+        for attempt in range(21)
+    ]
+
+    assert 429 not in statuses[:20]
+    assert statuses[20] == 429

@@ -27,8 +27,40 @@ REST_FRAMEWORK = {
         "invitation_accept": os.environ.get("INVITATION_ACCEPT_RATE", "10/hour"),
         "password_reset": os.environ.get("PASSWORD_RESET_RATE", "5/hour"),
         "password_reset_confirm": os.environ.get("PASSWORD_RESET_CONFIRM_RATE", "10/hour"),
+        "login": os.environ.get("LOGIN_RATE", "10/minute"),
+        "login_account": os.environ.get("LOGIN_ACCOUNT_RATE", "20/hour"),
     },
+    # Number of trusted reverse proxies in front of the app. 0 = ignore X-Forwarded-For,
+    # so clients cannot pick their own throttle identity.
+    "NUM_PROXIES": int(os.environ.get("NUM_PROXIES", "0")),
 }
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 12},
+    },
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+    {"NAME": "apps.identity.validators.MinimumDistinctCharactersValidator"},
+]
+
+if os.environ.get("REDIS_URL"):
+    # Shared cache so throttle counters hold across worker processes.
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": os.environ["REDIS_URL"],
+        }
+    }
+
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "25"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "false").lower() == "true"
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "no-reply@secretaria.local")
 # Public URL of the web app, used to build links in e-mails.
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
 PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", "3600"))

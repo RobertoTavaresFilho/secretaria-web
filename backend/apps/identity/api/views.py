@@ -18,10 +18,16 @@ from apps.identity.api.serializers import (
 from apps.identity.api.throttles import (
     InvitationAcceptThrottle,
     InvitationCreateThrottle,
+    LoginAccountThrottle,
+    LoginThrottle,
     PasswordResetConfirmThrottle,
     PasswordResetThrottle,
 )
-from apps.identity.services.invitations import accept_invitation, create_invitation
+from apps.identity.services.invitations import (
+    WeakPasswordError,
+    accept_invitation,
+    create_invitation,
+)
 from apps.identity.services.password_reset import confirm_password_reset, request_password_reset
 from apps.identity.services.sessions import revoke_user_sessions
 from apps.tenants.permissions import CanManageEmployees
@@ -36,6 +42,7 @@ def csrf_view(request):
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@throttle_classes([LoginThrottle, LoginAccountThrottle])
 def login_view(request):
     SessionAuthentication().enforce_csrf(request._request)
     serializer = LoginSerializer(data=request.data)
@@ -105,6 +112,8 @@ def accept_invitation_view(request):
     serializer.is_valid(raise_exception=True)
     try:
         accept_invitation(**serializer.validated_data)
+    except WeakPasswordError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
     except ValueError:
         return Response(
             {"detail": "Convite inválido ou expirado."}, status=status.HTTP_400_BAD_REQUEST
