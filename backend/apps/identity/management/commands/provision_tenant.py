@@ -9,7 +9,9 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--name", required=True, help="Nome do restaurante.")
         parser.add_argument("--slug", required=True, help="Identificador único do restaurante.")
-        parser.add_argument("--admin-email", required=True, help="E-mail do primeiro administrador.")
+        parser.add_argument(
+            "--admin-email", required=True, help="E-mail do primeiro administrador."
+        )
 
     def handle(self, *args, name, slug, admin_email, **options):
         try:

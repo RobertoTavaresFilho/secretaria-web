@@ -20,8 +20,9 @@ def test_password_reset_response_does_not_reveal_account_existence(client):
         email="user@example.com", password="Initial-password-123", restaurant=tenant, is_active=True
     )
 
-    existing = client.post("/api/auth/password-reset/", {"email": "user@example.com"}, format="json")
-    missing = client.post("/api/auth/password-reset/", {"email": "missing@example.com"}, format="json")
+    url = "/api/auth/password-reset/"
+    existing = client.post(url, {"email": "user@example.com"}, format="json")
+    missing = client.post(url, {"email": "missing@example.com"}, format="json")
 
     assert existing.status_code == missing.status_code == 200
     assert existing.json() == missing.json()

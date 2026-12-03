@@ -161,9 +161,11 @@ def test_only_admin_reads_audit_events_of_own_tenant(setup):
     record_event(actor=setup["foreign_admin"], tenant=setup["second"], action="employee.updated",
                  target_type="user", target_id=2)
 
-    response = client_for(setup["admin"]).get("/api/audit-events/?tenant_id=%d" % setup["second"].pk)
+    url = "/api/audit-events/?tenant_id=%d" % setup["second"].pk
+    response = client_for(setup["admin"]).get(url)
     assert response.status_code == 200
     assert {item["actorId"] for item in response.json()} == {setup["admin"].pk}
 
     assert client_for(setup["manager"]).get("/api/audit-events/").status_code == 403
-    assert client_for(setup["admin"]).post("/api/audit-events/", {}, format="json").status_code == 405
+    post = client_for(setup["admin"]).post("/api/audit-events/", {}, format="json")
+    assert post.status_code == 405

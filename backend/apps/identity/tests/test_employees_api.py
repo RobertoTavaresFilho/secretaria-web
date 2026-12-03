@@ -117,8 +117,9 @@ def test_admin_cannot_deactivate_or_demote_self(people):
     admin = people["admin"]
     client = client_for(admin)
 
-    assert client.patch(f"/api/employees/{admin.pk}/", {"is_active": False}, format="json").status_code == 400
-    assert client.patch(f"/api/employees/{admin.pk}/", {"role": "manager"}, format="json").status_code == 400
+    url = f"/api/employees/{admin.pk}/"
+    assert client.patch(url, {"is_active": False}, format="json").status_code == 400
+    assert client.patch(url, {"role": "manager"}, format="json").status_code == 400
     admin.refresh_from_db()
     assert admin.is_active is True
     assert admin.role == User.Role.ADMIN
@@ -145,5 +146,7 @@ def test_admin_revokes_employee_sessions_and_deactivation_ends_them(people):
     assert employee_client.get("/api/auth/me/").status_code != 200
 
     assert login(employee_client, "attendant@example.com").status_code == 200
-    client_for(people["admin"]).patch(f"/api/employees/{target.pk}/", {"is_active": False}, format="json")
+    client_for(people["admin"]).patch(
+        f"/api/employees/{target.pk}/", {"is_active": False}, format="json"
+    )
     assert employee_client.get("/api/auth/me/").status_code != 200

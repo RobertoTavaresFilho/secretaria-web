@@ -10,5 +10,9 @@ urlpatterns = [
     path("invitations/", views.create_invitation_view, name="invitation-create"),
     path("invitations/accept/", views.accept_invitation_view, name="invitation-accept"),
     path("password-reset/", views.password_reset_view, name="password-reset"),
-    path("password-reset/confirm/", views.password_reset_confirm_view, name="password-reset-confirm"),
+    path(
+        "password-reset/confirm/",
+        views.password_reset_confirm_view,
+        name="password-reset-confirm",
+    ),
 ]

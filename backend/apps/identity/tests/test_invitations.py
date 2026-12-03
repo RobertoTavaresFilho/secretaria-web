@@ -1,8 +1,8 @@
 from datetime import timedelta
 
 import pytest
-from django.utils import timezone
 from django.core import mail
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.identity.models import Invitation, User

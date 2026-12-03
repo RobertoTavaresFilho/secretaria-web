@@ -40,13 +40,20 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[dev]"
         working-directory: backend
-      - run: python manage.py migrate --check
+      # Fails when a model change has no migration.
+      - run: python manage.py makemigrations --check --dry-run
+        working-directory: backend
+      # Fails when a migration cannot be applied to a fresh PostgreSQL database.
+      - run: python manage.py migrate --noinput
         working-directory: backend
       - run: python -m pytest -q
         working-directory: backend
       - run: ruff check .
         working-directory: backend
-      - run: pip-audit --strict
+      # Audit exactly what was installed; the project itself is editable and not on PyPI.
+      - run: |
+          pip freeze --exclude-editable > /tmp/requirements-audit.txt
+          pip-audit --strict --no-deps --disable-pip -r /tmp/requirements-audit.txt
         working-directory: backend
 
   frontend:

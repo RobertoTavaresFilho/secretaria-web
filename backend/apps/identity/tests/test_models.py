@@ -12,10 +12,14 @@ def restaurant(db):
 
 @pytest.mark.django_db
 def test_user_email_is_normalized_and_unique_case_insensitively(restaurant):
-    User.objects.create_user(email="  Ana@Example.com ", password="test-pass", restaurant=restaurant)
+    User.objects.create_user(
+        email="  Ana@Example.com ", password="test-pass", restaurant=restaurant
+    )
 
     with pytest.raises(IntegrityError), transaction.atomic():
-        User.objects.create_user(email="ana@example.COM", password="test-pass", restaurant=restaurant)
+        User.objects.create_user(
+            email="ana@example.COM", password="test-pass", restaurant=restaurant
+        )
 
     assert User.objects.get().email == "ana@example.com"
 
@@ -28,7 +32,9 @@ def test_user_requires_a_restaurant():
 
 @pytest.mark.django_db
 def test_user_password_is_hashed(restaurant):
-    user = User.objects.create_user(email="ana@example.com", password="strong-password", restaurant=restaurant)
+    user = User.objects.create_user(
+        email="ana@example.com", password="strong-password", restaurant=restaurant
+    )
 
     assert user.password != "strong-password"
     assert user.check_password("strong-password")

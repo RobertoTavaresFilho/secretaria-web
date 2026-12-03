@@ -1,30 +1,30 @@
-from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
 from django.contrib.auth import authenticate, login, logout
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import ensure_csrf_cookie
+from rest_framework import status
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from apps.audit.services import record_event
 from apps.identity.api.serializers import (
     InvitationAcceptSerializer,
     InvitationCreateSerializer,
+    LoginSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
-    LoginSerializer,
 )
-from apps.identity.services.invitations import accept_invitation, create_invitation
-from apps.identity.services.password_reset import confirm_password_reset, request_password_reset
-from apps.identity.services.sessions import revoke_user_sessions
-from apps.tenants.permissions import CanManageEmployees
-from apps.audit.services import record_event
 from apps.identity.api.throttles import (
     InvitationAcceptThrottle,
     InvitationCreateThrottle,
     PasswordResetConfirmThrottle,
     PasswordResetThrottle,
 )
+from apps.identity.services.invitations import accept_invitation, create_invitation
+from apps.identity.services.password_reset import confirm_password_reset, request_password_reset
+from apps.identity.services.sessions import revoke_user_sessions
+from apps.tenants.permissions import CanManageEmployees
 
 
 @ensure_csrf_cookie
@@ -40,11 +40,15 @@ def login_view(request):
     SessionAuthentication().enforce_csrf(request._request)
     serializer = LoginSerializer(data=request.data)
     if not serializer.is_valid():
-        return Response({"detail": "E-mail ou senha inválidos."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"detail": "E-mail ou senha inválidos."}, status=status.HTTP_400_BAD_REQUEST
+        )
     email = serializer.validated_data["email"].strip().casefold()
     user = authenticate(request, email=email, password=serializer.validated_data["password"])
     if user is None or not user.is_active:
-        return Response({"detail": "E-mail ou senha inválidos."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"detail": "E-mail ou senha inválidos."}, status=status.HTTP_400_BAD_REQUEST
+        )
     revoked = revoke_user_sessions(user)
     login(request, user)
     record_event(actor=user, tenant=user.restaurant, action="session.login",
@@ -84,7 +88,9 @@ def create_invitation_view(request):
             **serializer.validated_data,
         )
     except ValueError:
-        return Response({"detail": "Não foi possível criar o convite."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"detail": "Não foi possível criar o convite."}, status=status.HTTP_400_BAD_REQUEST
+        )
     record_event(actor=request.user, tenant=request.user.restaurant, action="invitation.created",
                  target_type="invitation", target_id=invitation.pk,
                  metadata={"role": invitation.role})
@@ -100,7 +106,9 @@ def accept_invitation_view(request):
     try:
         accept_invitation(**serializer.validated_data)
     except ValueError:
-        return Response({"detail": "Convite inválido ou expirado."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"detail": "Convite inválido ou expirado."}, status=status.HTTP_400_BAD_REQUEST
+        )
     return Response({"status": "accepted"}, status=status.HTTP_200_OK)
 
 
