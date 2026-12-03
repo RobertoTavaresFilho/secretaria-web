@@ -17,6 +17,7 @@ from apps.identity.api.serializers import (
 from apps.identity.services.invitations import accept_invitation, create_invitation
 from apps.identity.services.password_reset import confirm_password_reset, request_password_reset
 from apps.identity.services.sessions import revoke_user_sessions
+from apps.tenants.permissions import CanManageEmployees
 from apps.identity.api.throttles import (
     InvitationAcceptThrottle,
     InvitationCreateThrottle,
@@ -65,11 +66,9 @@ def logout_view(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([CanManageEmployees])
 @throttle_classes([InvitationCreateThrottle])
 def create_invitation_view(request):
-    if request.user.role != "admin":
-        return Response({"detail": "Ação não permitida."}, status=status.HTTP_403_FORBIDDEN)
     serializer = InvitationCreateSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     try:

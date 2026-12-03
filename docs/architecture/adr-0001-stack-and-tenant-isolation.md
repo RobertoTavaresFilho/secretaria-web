@@ -34,3 +34,14 @@ Adotar um monólito modular em um monorepo:
 Esta decisão não implementa ainda modelos, autenticação, permissões, sessões, auditoria, PostgreSQL ou RLS. O primeiro endpoint de saúde e a tela inicial são apenas uma fundação executável. A configuração atual de desenvolvimento usa SQLite; PostgreSQL será preparado na tarefa de ambiente local. A matriz de permissões e parâmetros de sessão continuam vinculados ao PRD e às tarefas posteriores.
 
 Revisar a decisão de RLS durante a implementação de isolamento (Task 6), com testes que cubram conexões pooled e operações assíncronas. Só habilitá-la quando o contexto do tenant puder ser fixado e limpo sem risco de vazamento entre requisições.
+## Revisão de RLS (Task 6, 2026-12-02)
+
+**Decisão: RLS adiado.** O isolamento continua obrigatório na camada de aplicação:
+
+- `apps.tenants.context.get_current_tenant` deriva o restaurante somente do usuário autenticado; `tenant_id` em query string, corpo ou cabeçalho é ignorado.
+- `apps.tenants.querysets.TenantScopedQuerySet.for_user` filtra por `restaurant_id` do usuário e falha fechado (queryset vazio) sem usuário autenticado ou sem restaurante.
+- Endpoints de objetos do restaurante (ex.: `/api/employees/<id>/`) buscam o objeto dentro do queryset escopado e respondem `404` quando ele pertence a outro tenant; perfis sem a capacidade recebem `403` antes de qualquer leitura ou alteração.
+
+Motivos do adiamento: o ambiente de verificação ainda não executa PostgreSQL real (Docker indisponível no ambiente de execução do plano), não há pooling (PgBouncer) definido para validar `SET LOCAL` por transação, e ainda não existem tarefas Celery que precisariam propagar o contexto. Habilitar RLS sem esses testes criaria falsa sensação de segurança ou falhas intermitentes.
+
+Critérios para reabrir: PostgreSQL real no CI; política de pooling definida; middleware que execute `SET LOCAL app.tenant_id` dentro de `ATOMIC_REQUESTS`; testes provando que uma conexão reaproveitada não herda o tenant anterior e que tarefas assíncronas definem o contexto explicitamente.

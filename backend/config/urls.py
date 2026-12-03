@@ -11,4 +11,5 @@ def health(request):
 urlpatterns = [
     path("api/health/", health, name="health"),
     path("api/auth/", include("apps.identity.api.urls")),
+    path("api/employees/", include("apps.identity.api.employee_urls")),
 ]

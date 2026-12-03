@@ -134,9 +134,9 @@
 
 - [x] Escrever testes para login válido/inválido, cookie seguro, CSRF, sessão única, logout e recusa de sessão anterior.
 - [x] Executar testes e observar falha antes da implementação.
-- [ ] Configurar Django session middleware e autenticação DRF compatível com cookie same-site e proteção CSRF; manter frontend e API no mesmo site.
-- [ ] Implementar rotação/revogação de sessão no login e logout e registrar dados técnicos mínimos de auditoria sem gravar segredo de sessão.
-- [ ] Rodar testes; esperado: sessão antiga falha após novo login e logout, sessão corrente acessa `/me/`.
+- [x] Configurar Django session middleware e autenticação DRF compatível com cookie same-site e proteção CSRF; manter frontend e API no mesmo site.
+- [x] Implementar rotação/revogação de sessão no login e logout e registrar dados técnicos mínimos de auditoria sem gravar segredo de sessão.
+- [x] Rodar testes; esperado: sessão antiga falha após novo login e logout, sessão corrente acessa `/me/`.
 
 **Checkpoint de execução (02/12/2026):** Tasks 1, 3 e 4 concluídas e verificadas; Task 5 está em RED, com os testes de login/sessão já escritos e falhando porque as rotas `/csrf/`, `/login/`, `/me/` e `/logout/` ainda não existem. Retomar pela implementação de sessão em `backend/apps/identity/`. A suíte mais recente antes da Task 5 tinha 21 testes backend passando; `manage.py check` e `makemigrations --check --dry-run` passaram. `npm test -- --run` (1 teste) e `npm run build` passaram. O Compose ainda não foi validado: o processo do Codex não encontra o comando `docker`, embora o usuário confirme que Docker está instalado e funcionando em seu ambiente.
 
@@ -152,12 +152,12 @@
 - `TenantScopedQuerySet.for_user(user)`: filtra por `user.restaurant_id` e falha fechado se tenant não existir.
 - Classes de permissão DRF para `admin`, `manager`, `attendant`, com permissões conforme §7 do PRD.
 
-- [ ] Escrever testes negativos com dois tenants para listar, obter, alterar e excluir IDs pertencentes ao outro tenant; escrever matriz positiva/negativa dos três perfis.
-- [ ] Executar testes e observar falha antes da implementação.
-- [ ] Implementar contexto e queryset escopado; não aceitar tenant de corpo, query string, header não autenticado ou parâmetro de ferramenta.
-- [ ] Aplicar permissões no backend; responder `404` para objeto fora do escopo e `403` para ação proibida no tenant atual.
-- [ ] Avaliar no ADR e implementar RLS somente se o contexto transacional e pooling garantirem isolamento; caso contrário, documentar decisão de adiamento e manter escopo obrigatório na aplicação.
-- [ ] Rodar testes de isolamento e permissões; esperado: nenhuma leitura/alteração cruzada e nenhuma ação proibida executada.
+- [x] Escrever testes negativos com dois tenants para listar, obter, alterar e excluir IDs pertencentes ao outro tenant; escrever matriz positiva/negativa dos três perfis.
+- [x] Executar testes e observar falha antes da implementação.
+- [x] Implementar contexto e queryset escopado; não aceitar tenant de corpo, query string, header não autenticado ou parâmetro de ferramenta.
+- [x] Aplicar permissões no backend; responder `404` para objeto fora do escopo e `403` para ação proibida no tenant atual.
+- [x] Avaliar no ADR e implementar RLS somente se o contexto transacional e pooling garantirem isolamento; caso contrário, documentar decisão de adiamento e manter escopo obrigatório na aplicação.
+- [x] Rodar testes de isolamento e permissões; esperado: nenhuma leitura/alteração cruzada e nenhuma ação proibida executada.
 
 ### Task 7: Auditoria de ações sensíveis
 
