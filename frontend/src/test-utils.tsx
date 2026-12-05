@@ -47,6 +47,10 @@ export const managerUser = {
   id: 2, email: "manager@example.com", name: "Gabi Gerente", tenantId: 7, role: "manager",
 };
 
+export const attendantUser = {
+  id: 3, email: "att@example.com", name: "Téo Atendente", tenantId: 7, role: "attendant",
+};
+
 export function renderApp(path = "/") {
   resetCsrfToken();
   return render(
