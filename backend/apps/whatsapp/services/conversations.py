@@ -3,7 +3,8 @@ from django.utils import timezone
 
 from apps.audit.services import record_event
 from apps.identity.models import User
-from apps.whatsapp.models import Conversation, ConversationEvent
+from apps.whatsapp.models import Conversation, ConversationEvent, Message
+from apps.whatsapp.services import outbound
 
 S = Conversation.Status
 Kind = ConversationEvent.Kind
@@ -19,6 +20,12 @@ REASONS_BY_KIND = {
 }
 STATE_CHANGED = "Esta conversa mudou de estado. Atualize a página."
 MANAGERS = (User.Role.ADMIN, User.Role.MANAGER)
+MAX_REPLY_LENGTH = 4096
+REPLY_NOT_ASSIGNED = "Assuma a conversa para responder."
+REPLY_BLANK = "Escreva uma mensagem."
+REPLY_TOO_LONG = f"A mensagem pode ter no máximo {MAX_REPLY_LENGTH} caracteres."
+REPLY_OUTSIDE_WINDOW = ("Fora da janela de 24h do WhatsApp: só é possível responder depois que "
+                        "o cliente mandar uma nova mensagem.")
 
 
 class ConversationConflict(Exception):
@@ -138,3 +145,29 @@ def return_to_automation(conversation_id, user) -> Conversation:
     return _leave_human(conversation_id, user, Kind.RETURNED, S.AUTOMATION,
                         {"assigned_to": None, "alert_level": 0, "waiting_since": None,
                          "handoff_reason": ""})
+
+
+def queue_human_reply(conversation_id, user, text) -> Message:
+    """Queue a reply written by the person handling the conversation.
+
+    Counts as human activity: refreshes last_human_activity_at and clears the alert level.
+    The audit entry carries only ids, never the text.
+    """
+    with transaction.atomic():
+        conversation = _locked(conversation_id, user)
+        if conversation.status != S.HUMAN or conversation.assigned_to_id != user.pk:
+            raise ConversationConflict(REPLY_NOT_ASSIGNED)
+        text = (text or "").strip()
+        if not text:
+            raise ValueError(REPLY_BLANK)
+        if len(text) > MAX_REPLY_LENGTH:
+            raise ValueError(REPLY_TOO_LONG)
+        last_inbound = conversation.last_inbound_at
+        if last_inbound is None or timezone.now() - last_inbound > outbound.WINDOW:
+            raise ValueError(REPLY_OUTSIDE_WINDOW)
+        message = outbound.queue_text(conversation, text, sent_by=user)
+        Conversation.objects.filter(pk=conversation.pk).update(
+            last_human_activity_at=timezone.now(), alert_level=0)
+        record_event(actor=user, tenant=conversation.restaurant, action="conversation.replied",
+                     target_type="conversation", target_id=conversation.pk)
+    return message

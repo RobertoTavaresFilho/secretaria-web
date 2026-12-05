@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.whatsapp import graph
 from apps.whatsapp.graph import GraphError
-from apps.whatsapp.models import Message, WhatsAppConnection
+from apps.whatsapp.models import Conversation, Message, WhatsAppConnection
 from apps.whatsapp.services import connection as connection_service
 
 logger = logging.getLogger(__name__)
@@ -41,11 +41,12 @@ def _dispatch(message_id: int) -> None:
                        type(exc).__name__)
 
 
-def queue_text(conversation, text: str, *, is_welcome: bool = False) -> Message:
+def queue_text(conversation, text: str, *, is_welcome: bool = False, sent_by=None) -> Message:
+    """Queue an outbound text. `sent_by` is the person who wrote it; None means automatic."""
     message = Message.objects.create(
         restaurant=conversation.restaurant, conversation=conversation,
         direction=Message.Direction.OUTBOUND, kind=Message.Kind.TEXT, text=text,
-        status=Message.Status.PENDING, is_welcome=is_welcome,
+        status=Message.Status.PENDING, is_welcome=is_welcome, sent_by=sent_by,
     )
     transaction.on_commit(lambda: _dispatch(message.id))
     return message
@@ -72,14 +73,22 @@ def deliver(message_id: int, *, exhausted: bool = False) -> bool:
     `exhausted` means no retries are left: a temporary error then fails the message.
     """
     with transaction.atomic():
-        message = (Message.objects.select_for_update()
+        # Lock order: message, then conversation (transitions lock only the conversation).
+        # of=("self",) keeps the joined conversation/customer rows out of the first lock.
+        message = (Message.objects.select_for_update(of=("self",))
                    .select_related("conversation__customer").filter(pk=message_id).first())
         if message is None or message.status != Message.Status.PENDING:
+            return False
+        conversation = Conversation.objects.select_for_update().get(pk=message.conversation_id)
+        if message.sent_by_id is None and conversation.status == Conversation.Status.HUMAN:
+            # Exclusion: automation never speaks while a person is handling the conversation.
+            message.status = Message.Status.CANCELLED
+            message.save(update_fields=["status"])
             return False
         connection = WhatsAppConnection.objects.filter(restaurant_id=message.restaurant_id).first()
         if connection is None or connection.status != WhatsAppConnection.Status.ACTIVE:
             return False
-        last_inbound = message.conversation.last_inbound_at
+        last_inbound = conversation.last_inbound_at
         if last_inbound is None or timezone.now() - last_inbound > WINDOW:
             message.status = Message.Status.NOT_SENT_WINDOW
             message.save(update_fields=["status"])

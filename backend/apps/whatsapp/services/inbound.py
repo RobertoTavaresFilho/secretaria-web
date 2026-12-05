@@ -13,7 +13,7 @@ from apps.whatsapp.models import (
     WhatsAppConnection,
 )
 from apps.whatsapp.services import connection as connection_service
-from apps.whatsapp.services import outbound
+from apps.whatsapp.services import conversations, outbound
 
 MAX_EVENT_KEY_LENGTH = 255
 MAX_PHONE_NUMBER_ID_LENGTH = 64
@@ -139,7 +139,7 @@ def _process_message(restaurant, message: dict, contact: dict) -> None:
     body = body if isinstance(body, dict) else {}
     text = body.get("body") if kind == Message.Kind.TEXT else ""
     media_id = body.get("id") if msg_type in MEDIA_KINDS else ""
-    Message.objects.create(
+    inbound_message = Message.objects.create(
         restaurant=restaurant, conversation=conversation,
         direction=Message.Direction.INBOUND, kind=kind,
         text=text if isinstance(text, str) else "",
@@ -151,6 +151,10 @@ def _process_message(restaurant, message: dict, contact: dict) -> None:
     if conversation.last_inbound_at is None or received_at > conversation.last_inbound_at:
         conversation.last_inbound_at = received_at
         conversation.save(update_fields=["last_inbound_at"])
+
+    # Hand-off to the human queue (automation/closed -> waiting_human). The welcome below is
+    # still queued: an automatic message is only held back once a person takes over.
+    conversations.route_inbound(conversation, inbound_message)
 
     connection = WhatsAppConnection.objects.filter(restaurant=restaurant).first()
     if connection is None:
