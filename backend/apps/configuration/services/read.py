@@ -68,3 +68,17 @@ def published_reservation_rules(restaurant) -> dict | None:
 def reservations_enabled(restaurant) -> bool:
     return (versioning.published_version(get_area("hours"), restaurant) is not None
             and published_reservation_rules(restaurant) is not None)
+
+
+def published_menu(restaurant, now=None) -> list[dict] | None:
+    """Published categories with items; `available` reflects today's sold-out marks."""
+    area = get_area("menu")
+    version = versioning.published_version(area, restaurant)
+    if version is None:
+        return None
+    categories = area.serialize_published(version, now)["categories"]
+    for category in categories:
+        for item in category["items"]:
+            item["included_in_rodizio"] = item["price_cents"] is None
+            del item["position"]
+    return categories

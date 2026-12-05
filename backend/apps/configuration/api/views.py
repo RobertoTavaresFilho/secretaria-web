@@ -40,7 +40,7 @@ def area_view(request, area):
     restaurant = request.user.restaurant
     published = versioning.published_version(area, restaurant)
     return Response({
-        "published": area.serialize(published) if published is not None else None,
+        "published": area.serialize_published(published) if published is not None else None,
         "version": _version_info(published) if published is not None else None,
         "has_draft": versioning.get_draft(area, restaurant) is not None,
     })
@@ -75,7 +75,8 @@ def draft_view(request, area):
             if created:
                 code = status.HTTP_201_CREATED
         elif request.method == "PUT":
-            serializer = area.content_serializer(data=request.data)
+            serializer = area.content_serializer(
+                data=request.data, context={"restaurant": user.restaurant})
             serializer.is_valid(raise_exception=True)
             draft = versioning.save_draft(area, user, serializer.validated_data)
         else:

@@ -27,6 +27,10 @@ class Area:
     def serialize(self, version) -> dict:
         raise NotImplementedError
 
+    def serialize_published(self, version, now=None) -> dict:
+        """Content as exposed to readers of the published version; areas may enrich it."""
+        return self.serialize(version)
+
     def write(self, version, content: dict) -> None:
         """Replace the whole content of a draft with already validated content."""
         raise NotImplementedError

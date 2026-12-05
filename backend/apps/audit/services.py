@@ -17,6 +17,8 @@ METADATA_ALLOWLIST = frozenset({
     "added",
     "changed",
     "removed",
+    "item_key",
+    "available",
 })
 
 
