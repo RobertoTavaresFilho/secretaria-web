@@ -53,17 +53,22 @@ def process_webhook_event(self, event_id: int):
 
 @shared_task
 def requeue_stale() -> dict:
-    """Recovery path for lost dispatches (broker down, worker crash): runs every 60 s."""
+    """Recovery path for dispatches that never ran (broker down): runs every 60 s.
+
+    Only items whose retry chain never started (attempts == 0) are picked. A chain that has
+    started always ends in processed/failed (sent/failed for messages), and acks_late covers
+    worker crashes; re-dispatching it would stack chains and break the max_retries bound.
+    """
     cutoff = timezone.now() - STALE_AFTER
     event_ids = list(WebhookEvent.objects.filter(
-        status=WebhookEvent.Status.RECEIVED, received_at__lt=cutoff,
+        status=WebhookEvent.Status.RECEIVED, received_at__lt=cutoff, attempts=0,
     ).order_by("id").values_list("id", flat=True)[:REQUEUE_BATCH])
     for event_id in event_ids:
         process_webhook_event.delay(event_id)
 
     message_ids = list(Message.objects.filter(
         direction=Message.Direction.OUTBOUND, status=Message.Status.PENDING,
-        created_at__lt=cutoff,
+        created_at__lt=cutoff, attempts=0,
         restaurant__whatsapp_connection__status=WhatsAppConnection.Status.ACTIVE,
     ).order_by("id").values_list("id", flat=True)[:REQUEUE_BATCH])
     for message_id in message_ids:

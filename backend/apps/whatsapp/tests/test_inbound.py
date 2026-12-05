@@ -178,6 +178,30 @@ def test_first_message_activates_connecting_connection_and_flushes_pending(
                                      target_id=str(conn.pk)).count() == 1
 
 
+def test_first_message_on_connecting_connection_activates_and_sends_welcome(
+        tenants, fake_graph, run):
+    restaurant = tenants[0]
+    conn = make_connection(restaurant, status="connecting", welcome="Olá! Bem-vindo.")
+    customer = Customer.objects.create(restaurant=restaurant, wa_id="5511888880000")
+    conv = Conversation.objects.create(restaurant=restaurant, customer=customer,
+                                       last_inbound_at=timezone.now() - timedelta(hours=1))
+    pending = outbound.queue_text(conv, "pendente")
+    tasks.send_message(pending.id)
+    assert fake_graph.sent == []
+
+    run(msg_event(restaurant, text_message("wamid.PILOT", WA, timestamp=TS)))
+
+    conn.refresh_from_db()
+    assert conn.status == "active"
+    welcome = Message.objects.get(is_welcome=True)
+    assert welcome.status == "sent"
+    assert welcome.conversation.customer.wa_id == WA
+    pending.refresh_from_db()
+    assert pending.status == "sent"
+    assert sorted(fake_graph.sent) == sorted([("5511888880000", "pendente"),
+                                              (WA, "Olá! Bem-vindo.")])
+
+
 def test_inbound_on_failed_connection_is_saved_without_reactivation(tenants, fake_graph, run):
     restaurant = tenants[0]
     conn = make_connection(restaurant, status="failed", welcome="Bem-vindo!")
