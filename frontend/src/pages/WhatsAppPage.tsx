@@ -184,6 +184,11 @@ export function WhatsAppPage() {
           <textarea id="wa-welcome" rows={4} value={welcome} maxLength={MAX_WELCOME}
             disabled={!isAdmin || !connected} onChange={(e) => setWelcome(e.target.value)} />
           <span className="muted">{`${welcome.length} / ${MAX_WELCOME}`}</span>
+          {connection.assistant_enabled && (
+            <p className="muted">
+              Com as respostas automáticas ligadas, a apresentação da IA substitui esta mensagem.
+            </p>
+          )}
         </div>
         {isAdmin && connected && (
           <button type="submit" disabled={busy || !dirty}>Salvar</button>
@@ -194,7 +199,7 @@ export function WhatsAppPage() {
         <div>
           <label htmlFor="wa-assistant-enabled">
             <input id="wa-assistant-enabled" type="checkbox" checked={connection.assistant_enabled}
-              disabled={busy || !connection.assistant_available}
+              disabled={busy || (!connection.assistant_enabled && !connection.assistant_available)}
               onChange={(e) => toggleAssistant(e.target.checked)} />{" "}
             Respostas automáticas (IA)
           </label>

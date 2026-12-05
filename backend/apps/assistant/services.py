@@ -2,7 +2,7 @@
 import json
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -125,7 +125,8 @@ def _loop(conversation, connection, client, state) -> tuple[str, str]:
             for tool_id, name, tool_input in turn.tool_uses:
                 outcome = execute_tool(restaurant, name, tool_input, today)
                 state["tool_calls"].append(
-                    {"name": name, "input": tool_input, "ok": not outcome.is_error})
+                    {"name": name, "input": _safe_input(name, tool_input),
+                     "ok": not outcome.is_error})
                 results.append({"type": "tool_result", "tool_use_id": tool_id,
                                 "content": _dump(outcome.result),
                                 **({"is_error": True} if outcome.is_error else {})})
@@ -143,6 +144,23 @@ def _loop(conversation, connection, client, state) -> tuple[str, str]:
             raise _Failure("reply_too_long")
         return Outcome.ANSWERED, text
     raise _Failure("tool_rounds")
+
+
+def _safe_input(name: str, tool_input) -> dict:
+    """Only validated values are stored: model-chosen free text never reaches the audit log."""
+    data = tool_input if isinstance(tool_input, dict) else {}
+    if name == "consultar_horarios":
+        raw = data.get("data")
+        try:
+            if not isinstance(raw, str) or len(raw) != 10:
+                raise ValueError
+            return {"data": datetime.strptime(raw, "%Y-%m-%d").date().isoformat()}
+        except ValueError:
+            return {"data": None}
+    if name == "encaminhar_atendimento":
+        reason = data.get("motivo")
+        return {"motivo": reason if reason in texts.MODEL_REASONS else None}
+    return {}
 
 
 def _dump(result: dict) -> str:
@@ -225,6 +243,8 @@ def transcribe(message_id: int, *, transcriber=None) -> bool:
                .filter(pk=message_id, kind=Message.Kind.AUDIO).first())
     if message is None or not message.media_id:
         return False
+    if message.transcript:
+        return True
     conversation = message.conversation
     connection = WhatsAppConnection.objects.filter(restaurant=conversation.restaurant).first()
     code = ""

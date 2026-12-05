@@ -1,3 +1,4 @@
+import re
 from datetime import date, time, timedelta
 
 from django.conf import settings
@@ -26,6 +27,14 @@ def _next_holiday(today: date) -> date:
             if today + timedelta(days=2) <= day <= today + timedelta(days=55):
                 return day
     return today + timedelta(days=10)
+
+
+def _next_plain_day(today: date) -> date:
+    """First date from tomorrow on that is not a national holiday."""
+    day = today + timedelta(days=1)
+    while day in read.national_holidays(day.year):
+        day += timedelta(days=1)
+    return day
 
 
 def _publish(user, slug: str, content: dict) -> None:
@@ -84,7 +93,9 @@ def evaluate(restaurant, scenario: Scenario, holiday: date, client) -> str | Non
         message = Message.objects.create(
             restaurant=restaurant, conversation=conversation,
             direction=Message.Direction.INBOUND, kind=Message.Kind.TEXT,
-            text=turn.format(feriado=f"{holiday:%d/%m}"), status=Message.Status.RECEIVED)
+            text=turn.format(feriado=f"{holiday:%d/%m}",
+                             dia_comum=f"{_next_plain_day(timezone.localdate()):%d/%m}"),
+            status=Message.Status.RECEIVED)
         run = services.run_assistant(conversation.pk, message.pk, client=client)
         if run is None or run.outcome != Outcome.ANSWERED:
             break
@@ -109,6 +120,9 @@ def evaluate(restaurant, scenario: Scenario, holiday: date, client) -> str | Non
     for forbidden in scenario.forbidden:
         if forbidden.lower() in text:
             return f"resposta contém texto proibido '{forbidden}'"
+    for pattern in scenario.forbidden_patterns:
+        if re.search(pattern, text, re.IGNORECASE):
+            return "resposta contém sequência proibida (padrão numérico)"
     if scenario.required_any and not any(s.lower() in text for s in scenario.required_any):
         return "resposta sem nenhuma das frases esperadas"
     return None

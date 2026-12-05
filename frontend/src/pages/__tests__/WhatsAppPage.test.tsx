@@ -257,6 +257,39 @@ describe("Tela WhatsApp", () => {
     expect(screen.getByText("Respostas automáticas indisponíveis neste servidor.")).toBeInTheDocument();
   });
 
+  it("keeps the toggle usable to turn off when the server lost the assistant", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/": { body: { ...connection, assistant_enabled: true, assistant_available: false } },
+      "GET /api/whatsapp/messages/": noMessages,
+    });
+    renderApp("/whatsapp");
+    expect(await screen.findByRole("checkbox", { name: "Respostas automáticas (IA)" })).toBeEnabled();
+  });
+
+  const welcomeNote = "Com as respostas automáticas ligadas, a apresentação da IA substitui esta mensagem.";
+
+  it("explains that the AI introduction replaces the welcome message when on", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/": { body: { ...connection, assistant_enabled: true } },
+      "GET /api/whatsapp/messages/": noMessages,
+    });
+    renderApp("/whatsapp");
+    expect(await screen.findByText(welcomeNote)).toBeInTheDocument();
+  });
+
+  it("does not show the replacement note when the assistant is off", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/": { body: connection },
+      "GET /api/whatsapp/messages/": noMessages,
+    });
+    renderApp("/whatsapp");
+    await screen.findByLabelText("Nome da atendente");
+    expect(screen.queryByText(welcomeNote)).not.toBeInTheDocument();
+  });
+
   it("shows the API error when toggling fails", async () => {
     const user = userEvent.setup();
     mockApi({

@@ -10,5 +10,7 @@ def assistant_available() -> bool:
 def assistant_active(restaurant) -> bool:
     if not assistant_available():
         return False
-    return WhatsAppConnection.objects.filter(restaurant=restaurant,
-                                             assistant_enabled=True).exists()
+    return WhatsAppConnection.objects.filter(
+        restaurant=restaurant, assistant_enabled=True,
+        status__in=(WhatsAppConnection.Status.ACTIVE,
+                    WhatsAppConnection.Status.CONNECTING)).exists()

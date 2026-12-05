@@ -278,3 +278,13 @@ def test_broker_failure_does_not_break_inbound(ctx, monkeypatch,
     audio = make_message(ctx, kind="audio", media_id="M1")
     assert route(ctx, audio, django_capture_on_commit_callbacks) is False
     assert ctx.conversation.status == S.AUTOMATION
+
+
+@pytest.mark.parametrize("status", ["disconnected", "failed"])
+def test_unusable_connection_falls_back_to_queue_and_welcome(
+        ctx, scheduled, status, django_capture_on_commit_callbacks):
+    WhatsAppConnection.objects.update(status=status)
+    message = make_message(ctx, text="oi")
+    assert route(ctx, message, django_capture_on_commit_callbacks) is True
+    assert ctx.conversation.status == S.WAITING_HUMAN
+    assert scheduled.answers == [] and scheduled.transcriptions == []

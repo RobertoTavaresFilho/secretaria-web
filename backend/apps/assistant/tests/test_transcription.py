@@ -37,48 +37,48 @@ def test_download_media_two_steps_and_size_cap():
 
     def handler(request):
         seen.append((str(request.url), request.headers["authorization"]))
-        if request.url.path.endswith("/MEDIA1"):
-            return httpx.Response(200, json={"url": "https://cdn.example/audio.ogg"})
+        if request.url.path.endswith("/1234567890"):
+            return httpx.Response(200, json={"url": "https://lookaside.fbsbx.com/audio.ogg"})
         return httpx.Response(200, content=b"abc")
 
-    assert graph(handler).download_media("MEDIA1") == b"abc"
-    assert seen[0][0].endswith("/MEDIA1")
-    assert seen[1][0] == "https://cdn.example/audio.ogg"
+    assert graph(handler).download_media("1234567890") == b"abc"
+    assert seen[0][0].endswith("/1234567890")
+    assert seen[1][0] == "https://lookaside.fbsbx.com/audio.ogg"
     assert seen[0][1] == seen[1][1] == f"Bearer {TOKEN}"
 
     big = b"x" * (16 * 1024 * 1024 + 1)
 
     def handler_big(request):
-        if request.url.path.endswith("/MEDIA1"):
-            return httpx.Response(200, json={"url": "https://cdn.example/a"})
+        if request.url.path.endswith("/1234567890"):
+            return httpx.Response(200, json={"url": "https://lookaside.fbsbx.com/a"})
         return httpx.Response(200, content=big)
 
     with pytest.raises(GraphError) as exc:
-        graph(handler_big).download_media("MEDIA1")
+        graph(handler_big).download_media("1234567890")
     assert exc.value.kind == "message"
 
     def handler_http(request):
         return httpx.Response(200, json={"url": "http://cdn.example/a"})
 
     with pytest.raises(GraphError):
-        graph(handler_http).download_media("MEDIA1")
+        graph(handler_http).download_media("1234567890")
 
 
 def test_download_media_error_does_not_leak_token():
     def handler(request):
-        if request.url.path.endswith("/MEDIA1"):
-            return httpx.Response(200, json={"url": "https://cdn.example/a"})
+        if request.url.path.endswith("/1234567890"):
+            return httpx.Response(200, json={"url": "https://lookaside.fbsbx.com/a"})
         raise httpx.ConnectError(f"boom {TOKEN}")
 
     with pytest.raises(GraphError) as exc:
-        graph(handler).download_media("MEDIA1")
+        graph(handler).download_media("1234567890")
     assert TOKEN not in str(exc.value) and TOKEN not in exc.value.detail
 
     def handler_401(request):
         return httpx.Response(401, json={"error": {"message": f"bad {TOKEN}", "code": 190}})
 
     with pytest.raises(GraphError) as exc:
-        graph(handler_401).download_media("MEDIA1")
+        graph(handler_401).download_media("1234567890")
     assert TOKEN not in str(exc.value)
 
 
@@ -101,7 +101,7 @@ def ctx(people, settings, monkeypatch):
                                                last_inbound_at=timezone.now())
     message = Message.objects.create(
         restaurant=restaurant, conversation=conversation, direction=Message.Direction.INBOUND,
-        kind=Message.Kind.AUDIO, media_id="MEDIA1", status=Message.Status.RECEIVED)
+        kind=Message.Kind.AUDIO, media_id="1234567890", status=Message.Status.RECEIVED)
     scheduled = []
     monkeypatch.setattr(services, "schedule_answer", lambda c, m: scheduled.append((c, m)))
     return SimpleNamespace(restaurant=restaurant, conversation=conversation, message=message,
@@ -282,3 +282,60 @@ def test_logs_have_no_content(ctx, caplog):
     services.transcribe(ctx.message.pk, transcriber=Failing("engine"))
     assert SECRET_TEXT not in caplog.text
     json.dumps(caplog.text)
+
+
+def test_download_media_rejects_non_numeric_id_without_request():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    for bad in ("../me", "12 34", "abc", "", "12/34", "１２３"):
+        with pytest.raises(GraphError) as exc:
+            graph(handler).download_media(bad)
+        assert exc.value.kind == "message"
+    assert calls == []
+
+
+@pytest.mark.parametrize("url", [
+    "https://evil.example/a", "https://fbsbx.com.evil.example/a",
+    "https://notfacebook.com/a", "http://lookaside.fbsbx.com/a",
+    "https://lookaside.fbsbx.com@evil.example/a"])
+def test_download_media_never_sends_token_to_untrusted_host(url):
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"url": url})
+
+    with pytest.raises(GraphError) as exc:
+        graph(handler).download_media("1234567890")
+    assert url not in str(exc.value) and exc.value.kind == "message"
+    assert len(seen) == 1  # only the Graph lookup; the URL was never fetched
+
+
+@pytest.mark.parametrize("host", ["lookaside.fbsbx.com", "cdn.whatsapp.net",
+                                  "scontent.facebook.com"])
+def test_download_media_accepts_meta_hosts(host):
+    def handler(request):
+        if request.url.host == "graph.facebook.com":
+            return httpx.Response(200, json={"url": f"https://{host}/a"})
+        return httpx.Response(200, content=b"ok")
+
+    assert graph(handler).download_media("1234567890") == b"ok"
+
+
+def test_transcribe_skips_when_transcript_exists(ctx, monkeypatch):
+    Message.objects.filter(pk=ctx.message.pk).update(transcript="ja existe")
+
+    def boom(self, media_id):
+        raise AssertionError("downloaded again")
+
+    monkeypatch.setattr(FakeGraphClient, "download_media", boom)
+    assert services.transcribe(ctx.message.pk, transcriber=Failing("engine")) is True
+    ctx.message.refresh_from_db()
+    ctx.conversation.refresh_from_db()
+    assert ctx.message.transcript == "ja existe"
+    assert ctx.conversation.status == Conversation.Status.AUTOMATION
+    assert ctx.scheduled == []

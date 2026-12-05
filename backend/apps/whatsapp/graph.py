@@ -1,5 +1,6 @@
 import uuid
 from typing import Literal
+from urllib.parse import urlsplit
 
 import httpx
 from django.conf import settings
@@ -10,6 +11,7 @@ TEMPORARY_CODES = frozenset({1, 2, 4, 80007, 130429, 131000})
 CREDENTIAL_CODES = frozenset({190, 10}) | frozenset(range(200, 300))
 TIMEOUT_SECONDS = 15.0
 MAX_MEDIA_BYTES = 16 * 1024 * 1024
+MEDIA_HOST_SUFFIXES = (".fbsbx.com", ".whatsapp.net", ".facebook.com")
 
 
 class GraphError(Exception):
@@ -32,6 +34,15 @@ def classify_error(http_status: int, code: int | None) -> str:
     if http_status == 401 or code in CREDENTIAL_CODES:
         return "credential"
     return "message"
+
+
+def _trusted_media_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return False
+    return parts.scheme == "https" and host.endswith(MEDIA_HOST_SUFFIXES)
 
 
 class GraphClient:
@@ -88,9 +99,11 @@ class GraphClient:
 
     def download_media(self, media_id: str) -> bytes:
         """Two steps: GET /{media_id} gives the temporary URL, then GET that URL (same token)."""
+        if not (isinstance(media_id, str) and media_id.isascii() and media_id.isdigit()):
+            raise GraphError("message", None, "Identificador de mídia inválido.")
         data = self._request("GET", media_id)
         url = data.get("url") if isinstance(data, dict) else None
-        if not isinstance(url, str) or not url.startswith("https://"):
+        if not isinstance(url, str) or not _trusted_media_url(url):
             raise GraphError("message", None, "Mídia sem endereço válido.")
         try:
             with self._http.stream("GET", url, headers={

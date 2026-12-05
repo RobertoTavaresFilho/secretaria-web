@@ -252,11 +252,13 @@ Cada resposta é uma chamada paga à Anthropic (estimativa de cerca de US$ 10 po
 ### Comando de avaliação
 
 ```powershell
-docker compose exec backend python manage.py run_assistant_scenarios
-docker compose exec backend python manage.py run_assistant_scenarios --only pede_atendente
+docker compose exec -e ASSISTANT_FAKE=false -e ANTHROPIC_API_KEY=<chave> backend python manage.py run_assistant_scenarios
+docker compose exec -e ASSISTANT_FAKE=false -e ANTHROPIC_API_KEY=<chave> backend python manage.py run_assistant_scenarios --only pede_atendente
 ```
 
-O comando chama a API real da Anthropic e **gera custo** (ele avisa na primeira linha). Recusa rodar sem `ANTHROPIC_API_KEY` ou com `ASSISTANT_FAKE` ligado, e portanto o ambiente do Compose precisa ter a chave e `ASSISTANT_FAKE` desligado para ele. Ele cria um restaurante de exemplo (cardápio, horários com um feriado fechado, base de conhecimento) numa transação que é revertida ao final: nada fica no banco. Imprime uma linha por cenário (`OK` ou `FALHOU` com o motivo, sem o texto da resposta), o total, e sai com código 1 se algum cenário falhar. Cobre, entre outros, preço fora do cardápio, desconto, preço publicado, horário de feriado e de amanhã, endereço, pedido de atendente, reclamação, pedido de reserva, tentativa de injeção de instruções, dados de outros clientes e assunto fora do restaurante. Os testes automatizados usam um cliente falso e nunca chamam a API.
+Substitua `<chave>` pela sua chave só na linha de comando; nunca a grave em arquivos versionados. Cada execução completa faz várias chamadas pagas à Anthropic e gera custo. O `compose.yaml` define `ASSISTANT_FAKE` como `true` por padrão (variável do ambiente do host pode sobrescrever) e repassa `ANTHROPIC_API_KEY` quando existir; os `-e` acima valem só para esse comando.
+
+O comando chama a API real da Anthropic e **gera custo** (ele avisa na primeira linha). Recusa rodar sem `ANTHROPIC_API_KEY` ou com `ASSISTANT_FAKE` ligado, e por isso o comando acima passa os dois valores. Ele cria um restaurante de exemplo (cardápio, horários com um feriado fechado, base de conhecimento) numa transação que é revertida ao final: nada fica no banco. Imprime uma linha por cenário (`OK` ou `FALHOU` com o motivo, sem o texto da resposta), o total, e sai com código 1 se algum cenário falhar. Cobre, entre outros, preço fora do cardápio, desconto, preço publicado, horário de feriado e de amanhã, endereço, pedido de atendente, reclamação, pedido de reserva, tentativa de injeção de instruções, dados de outros clientes e assunto fora do restaurante. Os testes automatizados usam um cliente falso e nunca chamam a API.
 
 ### O que a equipe vê
 
@@ -266,3 +268,7 @@ O comando chama a API real da Anthropic e **gera custo** (ele avisa na primeira 
 - Imagem, documento, localização e figurinha seguem para a fila com o motivo por tipo e um aviso fixo ao cliente; a IA não interpreta o conteúdo.
 - Depois que um funcionário assume a conversa, a IA não responde mais; ao devolver à automação, ela volta a responder.
 - **Privacidade:** o conteúdo das mensagens não vai para logs nem para a auditoria. Para a Anthropic vão apenas o texto das últimas mensagens (últimas 24 h, com transcrições) e o nome do perfil do WhatsApp; nunca o telefone, o `wa_id` ou dados de outros clientes.
+
+### Boas-vindas e respostas automáticas
+
+Com as respostas automáticas ligadas, a apresentação da IA substitui a mensagem de boas-vindas (ela não é enviada nesse caso); a tela avisa isso. Se a conexão do WhatsApp estiver desconectada ou com falha, a IA fica inativa e vale o comportamento da E4 (fila e boas-vindas), mesmo com o interruptor ligado.

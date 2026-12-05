@@ -107,3 +107,16 @@ def test_message_payload_has_transcript(tenants):
     message = Message.objects.create(restaurant=tenants[0], conversation=conversation,
                                      direction="inbound", kind="audio", transcript="oi, tudo bem")
     assert _message_payload(message)["transcript"] == "oi, tudo bem"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("status,expected", [
+    ("active", True), ("connecting", True), ("disconnected", False), ("failed", False)])
+@override_settings(ANTHROPIC_API_KEY="", ASSISTANT_FAKE=True)
+def test_active_requires_usable_connection_status(tenants, status, expected):
+    first, _ = tenants
+    conn = make_connection(first)
+    conn.assistant_enabled = True
+    conn.status = status
+    conn.save()
+    assert assistant_active(first) is expected
