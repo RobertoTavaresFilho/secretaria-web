@@ -26,6 +26,7 @@ function MessageItem({ message, formatter, connectionActive }: MessageItemProps)
       <span>{message.contact}</span>{" "}
       <span aria-label={inbound ? "Recebida" : "Enviada"}>{inbound ? "←" : "→"}</span>{" "}
       <span>{body}</span>
+      {message.transcript && <div className="muted">{`Transcrição: ${message.transcript}`}</div>}
       {message.is_welcome && <> <span className="badge">Boas-vindas</span></>}
       {delivery && <> <span className="muted">{delivery}</span></>}
     </li>
@@ -134,6 +135,14 @@ export function WhatsAppPage() {
     }, "Não foi possível salvar as configurações.", "Configurações salvas.");
   }
 
+  function toggleAssistant(enabled: boolean) {
+    void run(async () => {
+      adopt(await api<WhatsAppConnection>("/api/whatsapp/settings/", {
+        method: "PATCH", body: { assistant_enabled: enabled },
+      }));
+    }, "Não foi possível alterar as respostas automáticas.");
+  }
+
   function disconnect() {
     setConfirming(false);
     void run(async () => {
@@ -180,6 +189,23 @@ export function WhatsAppPage() {
           <button type="submit" disabled={busy || !dirty}>Salvar</button>
         )}
       </form>
+
+      {isAdmin && (
+        <div>
+          <label htmlFor="wa-assistant-enabled">
+            <input id="wa-assistant-enabled" type="checkbox" checked={connection.assistant_enabled}
+              disabled={busy || !connection.assistant_available}
+              onChange={(e) => toggleAssistant(e.target.checked)} />{" "}
+            Respostas automáticas (IA)
+          </label>
+          <p className="muted">
+            A IA responde apenas com o que está publicado em Configuração e passa para a equipe o que não souber.
+          </p>
+          {!connection.assistant_available && (
+            <p className="muted">Respostas automáticas indisponíveis neste servidor.</p>
+          )}
+        </div>
+      )}
 
       {canDisconnect && (
         confirming ? (

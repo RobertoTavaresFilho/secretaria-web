@@ -13,6 +13,8 @@ const connection = {
   welcome_message: "Olá!",
   welcome_configured: true,
   timezone: "America/Sao_Paulo",
+  assistant_enabled: false,
+  assistant_available: true,
 };
 
 const noMessages = { body: { results: [], next_page: null } };
@@ -218,5 +220,78 @@ describe("Tela WhatsApp", () => {
     mockApi({ "GET /api/auth/me/": { body: managerUser } });
     renderApp("/");
     expect(await screen.findByRole("link", { name: "WhatsApp" })).toHaveAttribute("href", "/whatsapp");
+  });
+
+  it("admin turns automatic replies on and off", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      ...csrfRoute,
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/": { body: connection },
+      "GET /api/whatsapp/messages/": noMessages,
+      "PATCH /api/whatsapp/settings/": (init) => ({
+        body: { ...connection, assistant_enabled: JSON.parse(String(init.body)).assistant_enabled },
+      }),
+    });
+    renderApp("/whatsapp");
+
+    const box = await screen.findByRole("checkbox", { name: "Respostas automáticas (IA)" });
+    expect(box).not.toBeChecked();
+    expect(screen.getByText("A IA responde apenas com o que está publicado em Configuração e passa para a equipe o que não souber.")).toBeInTheDocument();
+    await user.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+    await user.click(box);
+    await waitFor(() => expect(box).not.toBeChecked());
+    const patches = calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+    expect(patches).toEqual([{ assistant_enabled: true }, { assistant_enabled: false }]);
+  });
+
+  it("disables the toggle when the assistant is unavailable", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/": { body: { ...connection, assistant_available: false } },
+      "GET /api/whatsapp/messages/": noMessages,
+    });
+    renderApp("/whatsapp");
+    expect(await screen.findByRole("checkbox", { name: "Respostas automáticas (IA)" })).toBeDisabled();
+    expect(screen.getByText("Respostas automáticas indisponíveis neste servidor.")).toBeInTheDocument();
+  });
+
+  it("shows the API error when toggling fails", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...csrfRoute,
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/": { body: connection },
+      "GET /api/whatsapp/messages/": noMessages,
+      "PATCH /api/whatsapp/settings/": { status: 400, body: { detail: "Respostas automáticas indisponíveis neste servidor." } },
+    });
+    renderApp("/whatsapp");
+    await user.click(await screen.findByRole("checkbox", { name: "Respostas automáticas (IA)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Respostas automáticas indisponíveis neste servidor.");
+  });
+
+  it("manager does not see the toggle", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: managerUser },
+      "GET /api/whatsapp/": { body: connection },
+      "GET /api/whatsapp/messages/": noMessages,
+    });
+    renderApp("/whatsapp");
+    await screen.findByLabelText("Nome da atendente");
+    expect(screen.queryByRole("checkbox", { name: "Respostas automáticas (IA)" })).not.toBeInTheDocument();
+  });
+
+  it("shows the audio transcript in the message list", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/": { body: connection },
+      "GET /api/whatsapp/messages/": { body: { results: [{
+        id: 1, direction: "inbound", kind: "audio", text: "", is_welcome: false, contact: "5511900000001",
+        created_at: "2026-12-05T15:30:00Z", status: "received", failure_reason: "", transcript: "quero reservar",
+      }], next_page: null } },
+    });
+    renderApp("/whatsapp");
+    expect(await screen.findByText("Transcrição: quero reservar")).toBeInTheDocument();
   });
 });
