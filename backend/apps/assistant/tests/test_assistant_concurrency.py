@@ -3,7 +3,7 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from django.db import connection, connections
+from django.db import connection, connections, transaction
 from django.utils import timezone
 
 from apps.assistant import services
@@ -79,21 +79,30 @@ def test_assume_during_model_call_drops_reply(ctx):
 
 
 def test_handoff_tool_loses_to_assume(ctx):
-    entered, release = threading.Event(), threading.Event()
+    locked, release = threading.Event(), threading.Event()
     results = {}
 
-    def hand_off():
-        entered.set()
-        assert release.wait(timeout=10)
-        return conversations.hand_off(ctx.conversation.pk, "Pedido de reserva",
-                                      "Vou passar seu pedido de reserva.")
+    def hold_lock_then_assume():
+        with transaction.atomic():
+            Conversation.objects.select_for_update().get(pk=ctx.conversation.pk)
+            locked.set()
+            assert release.wait(timeout=10)
+            conversations.assume(ctx.conversation.pk, ctx.people["attendant"])
 
-    worker = run_in_thread(hand_off, results, "handoff")
-    assert entered.wait(timeout=10)
-    conversations.assume(ctx.conversation.pk, ctx.people["attendant"])
+    holder = run_in_thread(hold_lock_then_assume, results, "assume")
+    assert locked.wait(timeout=10)
+    waiter = run_in_thread(
+        lambda: conversations.hand_off(ctx.conversation.pk, "Pedido de reserva",
+                                       "Vou passar seu pedido de reserva."),
+        results, "handoff")
+    waiter.join(timeout=1.5)
+    assert waiter.is_alive(), "hand_off should block on the conversation row lock"
     release.set()
-    worker.join(timeout=30)
+    holder.join(timeout=30)
+    waiter.join(timeout=30)
+    assert not holder.is_alive() and not waiter.is_alive()
 
+    assert results["assume"][0] == "ok", results["assume"]
     assert results["handoff"] == ("ok", False)
     assert not Message.objects.filter(conversation=ctx.conversation,
                                       direction="outbound").exists()

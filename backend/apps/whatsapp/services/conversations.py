@@ -161,6 +161,8 @@ def _route_assistant(conversation, message) -> bool:
 
 def _answer_pending(conversation) -> None:
     """After a return to automation: answer the customer's last message if it is still open.
+    Only text, or audio already transcribed; other kinds were seen by staff and the next
+    message routes normally.
     Call inside the transaction; the task is queued after the commit."""
     from apps.assistant import services
     from apps.assistant.availability import assistant_active
@@ -168,7 +170,10 @@ def _answer_pending(conversation) -> None:
     if not assistant_active(conversation.restaurant):
         return
     last = Message.objects.filter(conversation_id=conversation.pk).order_by("-id").first()
-    if (last is None or last.direction != Message.Direction.INBOUND
+    answerable = last is not None and (
+        last.kind == Message.Kind.TEXT
+        or (last.kind == Message.Kind.AUDIO and (last.transcript or "").strip()))
+    if (not answerable or last.direction != Message.Direction.INBOUND
             or conversation.last_inbound_at is None
             or timezone.now() - conversation.last_inbound_at > outbound.WINDOW):
         return

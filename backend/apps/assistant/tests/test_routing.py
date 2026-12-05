@@ -215,3 +215,66 @@ def test_close_does_not_schedule(ctx, scheduled, django_capture_on_commit_callba
     with django_capture_on_commit_callbacks(execute=True):
         conversations.close(ctx.conversation.pk, ctx.people["manager"])
     assert scheduled.answers == []
+
+
+def test_return_with_image_or_untranscribed_audio_does_not_answer(
+        ctx, scheduled, django_capture_on_commit_callbacks):
+    make_message(ctx, kind="image")
+    give_back(ctx, django_capture_on_commit_callbacks)
+    set_status(ctx, S.AUTOMATION)
+    make_message(ctx, kind="audio", media_id="M1")
+    give_back(ctx, django_capture_on_commit_callbacks)
+    assert scheduled.answers == []
+
+
+def test_return_with_transcribed_audio_answers(ctx, scheduled,
+                                               django_capture_on_commit_callbacks):
+    last = make_message(ctx, kind="audio", media_id="M1", transcript="tem mesa?")
+    give_back(ctx, django_capture_on_commit_callbacks)
+    assert scheduled.answers == [(ctx.conversation.pk, last.pk)]
+
+
+def test_waiting_human_text_is_only_stored_and_audio_only_transcribes(
+        ctx, scheduled, django_capture_on_commit_callbacks):
+    set_status(ctx, S.WAITING_HUMAN)
+    route(ctx, make_message(ctx, text="oi"), django_capture_on_commit_callbacks)
+    assert scheduled.answers == [] and scheduled.transcriptions == []
+    audio = make_message(ctx, kind="audio", media_id="M1")
+    route(ctx, audio, django_capture_on_commit_callbacks)
+    assert scheduled.transcriptions == [audio.pk] and scheduled.answers == []
+    assert ctx.conversation.status == S.WAITING_HUMAN
+
+
+def test_closed_image_reopens_then_hands_off(ctx, scheduled,
+                                             django_capture_on_commit_callbacks):
+    set_status(ctx, S.CLOSED)
+    assert route(ctx, make_message(ctx, kind="image"),
+                 django_capture_on_commit_callbacks) is True
+    assert ctx.conversation.status == S.WAITING_HUMAN
+    kinds = list(ConversationEvent.objects.filter(conversation=ctx.conversation)
+                 .order_by("id").values_list("kind", flat=True))
+    assert kinds == ["reopened", "handoff"]
+
+
+def test_intro_not_repeated_once_automatic_message_exists(
+        ctx, scheduled, django_capture_on_commit_callbacks):
+    make_message(ctx, direction="outbound", text="Abrimos às 12h.")
+    route(ctx, make_message(ctx, kind="image"), django_capture_on_commit_callbacks)
+    assert outbound_texts(ctx)[-1] == (
+        "Recebi sua imagem. Vou encaminhar para um funcionário do restaurante.")
+
+
+def test_broker_failure_does_not_break_inbound(ctx, monkeypatch,
+                                               django_capture_on_commit_callbacks):
+    from apps.assistant import tasks
+
+    def boom(*args, **kwargs):
+        raise ConnectionError("broker down")
+
+    monkeypatch.setattr(tasks.answer_conversation, "apply_async", boom)
+    monkeypatch.setattr(tasks.transcribe_message, "apply_async", boom)
+    text = make_message(ctx, text="oi")
+    assert route(ctx, text, django_capture_on_commit_callbacks) is False
+    audio = make_message(ctx, kind="audio", media_id="M1")
+    assert route(ctx, audio, django_capture_on_commit_callbacks) is False
+    assert ctx.conversation.status == S.AUTOMATION
