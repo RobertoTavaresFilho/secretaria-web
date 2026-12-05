@@ -34,6 +34,7 @@ O épico está pronto quando:
 - **Um mesmo dia pode ter vários períodos de funcionamento** (por exemplo, almoço e jantar). **A janela de reservas vale para a abertura de cada período**: com períodos às 12:00 e às 19:00 e janela de 30 minutos, aceitam-se reservas das 12:00 às 12:30 e das 19:00 às 19:30.
 - **Feriados no piloto:** feriados nacionais automáticos mais exceções cadastradas pelo restaurante. Estaduais e municipais (RF-HOL-001) ficam para depois, porque não há fonte confiável e gratuita para os municipais.
 - **Num feriado sem exceção cadastrada, o restaurante funciona normalmente.** O feriado só aparece marcado na tela. Para fechar ou mudar o horário, o admin cadastra uma exceção.
+- **Carnaval e Corpus Christi aparecem como ponto facultativo** *(decisão de 2026-12-05)*: além dos feriados nacionais, a lista mostra Carnaval (segunda e terça), Quarta-feira de Cinzas e Corpus Christi, marcados como "ponto facultativo"; os nacionais aparecem como "feriado". Outros pontos facultativos (Dia do Servidor Público, 24/12, 31/12) não aparecem. Como os feriados, eles só marcam a data e não mudam o horário.
 - **Itens do cardápio não acabam** *(revisão de 2026-12-05)*: decisão do responsável do produto em 2026-12-05: itens do cardápio não acabam; o cardápio é só referência. A disponibilidade diária ("acabou hoje"), prevista na primeira versão desta spec, foi removida por completo (endpoint, modelo, campo `available` e interruptor na tela).
 - **Preço do cardápio:** cada item tem no máximo um preço. O restaurante-piloto trabalha com rodízio a preço fixo, e as bebidas têm preços próprios e distintos. Por isso o preço do item é opcional: um item sem preço aparece como incluído no rodízio. Variações de tamanho ou porção não entram; se aparecerem, viram itens separados.
 
@@ -64,7 +65,7 @@ O épico está pronto quando:
 - **Exceções por data:**
   - fechado o dia inteiro; ou
   - períodos especiais que substituem a semana padrão naquela data.
-- **Feriados nacionais:** gerados automaticamente para o ano corrente e o seguinte. Um feriado é só uma marcação na data e não muda o funcionamento: sem exceção cadastrada, vale a semana padrão.
+- **Feriados nacionais:** gerados automaticamente para o ano corrente e o seguinte, cada um com o tipo `feriado` ou `ponto facultativo` (Carnaval, Quarta-feira de Cinzas e Corpus Christi). Um feriado é só uma marcação na data e não muda o funcionamento: sem exceção cadastrada, vale a semana padrão.
 - **Validação ao publicar:** é permitido publicar com todos os dias fechados, por exemplo em férias. *(decisão do executor)*
 - Uma exceção cadastrada pelo restaurante sempre prevalece sobre o calendário automático (RF-HOL-003).
 - Exceções e semana padrão fazem parte da mesma versão desta área.
@@ -140,7 +141,7 @@ Os testes provam que um rascunho nunca aparece nessas funções.
 Seguem o padrão do E1: React, rotas protegidas, estados de carregamento, vazio e erro (Anexo A.4).
 
 - **Dados do restaurante:** formulário simples.
-- **Horários e feriados:** semana padrão com períodos por dia, lista de exceções e feriados do ano.
+- **Horários e feriados:** semana padrão com períodos por dia, lista de exceções e feriados (com o tipo: feriado ou ponto facultativo) do ano corrente e do seguinte.
 - **Configurações de reserva:** os cinco campos.
 - **Cardápio:** categorias e itens.
 - **Base de conhecimento:** uma seção por categoria e a lista de perguntas frequentes.

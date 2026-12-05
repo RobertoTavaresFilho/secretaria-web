@@ -56,6 +56,7 @@ export interface HoursContent {
 export interface Holiday {
   date: string;
   name: string;
+  kind: "feriado" | "ponto facultativo";
 }
 
 export interface MenuItemContent {

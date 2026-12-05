@@ -134,7 +134,8 @@ def test_exception_overrides_weekly_and_holiday(admin, people):
     day = effective_hours(restaurant, CHRISTMAS)
     assert day.periods == ((time(12), time(15)),)
     assert day.source == "weekly"
-    assert day.holiday is not None
+    assert day.holiday == "Natal"
+    assert day.holiday_kind == "feriado"
 
     admin.post(DRAFT)
     put(admin, [FRIDAY_LUNCH], [{"date": "2026-12-25", "closed": True, "periods": []}])
@@ -143,6 +144,18 @@ def test_exception_overrides_weekly_and_holiday(admin, people):
     day = effective_hours(restaurant, CHRISTMAS)
     assert day.periods == ()
     assert day.source == "exception"
+
+
+@pytest.mark.django_db
+def test_optional_holiday_marks_the_day_without_changing_hours(admin, people):
+    publish(admin, [{"weekday": 1, "opens_at": "12:00", "closes_at": "15:00"}])
+
+    day = effective_hours(people["admin"].restaurant, date(2026, 2, 17))  # Carnaval, a Tuesday
+
+    assert day.holiday == "Carnaval"
+    assert day.holiday_kind == "ponto facultativo"
+    assert day.periods == ((time(12), time(15)),)
+    assert day.source == "weekly"
 
 
 @pytest.mark.django_db
@@ -167,9 +180,12 @@ def test_holidays_endpoint(admin):
     response = admin.get(f"{URL}holidays/?year=2026")
 
     assert response.status_code == 200
-    by_date = {item["date"]: item["name"] for item in response.json()}
-    assert "2026-04-21" in by_date
-    assert "2026-02-17" not in by_date
+    by_date = {item["date"]: item for item in response.json()}
+    assert by_date["2026-04-21"] == {"date": "2026-04-21", "name": "Tiradentes",
+                                     "kind": "feriado"}
+    assert by_date["2026-02-17"] == {"date": "2026-02-17", "name": "Carnaval",
+                                     "kind": "ponto facultativo"}
+    assert "2026-12-24" not in by_date
     assert admin.get(f"{URL}holidays/?year=abc").status_code == 200
 
 

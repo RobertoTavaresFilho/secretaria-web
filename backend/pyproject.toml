@@ -12,6 +12,7 @@ dependencies = [
   "psycopg[binary]>=3.2,<4.0",
   "redis>=5.2,<7.0",
   "holidays>=0.60,<1.0",
+  "python-dateutil>=2.9,<5.0",
 ]
 
 [project.optional-dependencies]

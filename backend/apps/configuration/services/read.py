@@ -1,14 +1,22 @@
 """Read contract of the published configuration, consumed by other epics."""
 from dataclasses import dataclass
-from datetime import date, time
+from datetime import date, time, timedelta
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import holidays
+from dateutil.easter import easter
 
 from apps.configuration.areas.base import get_area
 from apps.configuration.models import ExceptionPeriod
 from apps.configuration.services import versioning
+
+HolidayKind = Literal["feriado", "ponto facultativo"]
+
+
+class Holiday(NamedTuple):
+    name: str
+    kind: HolidayKind
 
 
 @dataclass(frozen=True)
@@ -16,16 +24,32 @@ class EffectiveDay:
     date: date
     periods: tuple[tuple[time, time], ...]
     source: Literal["weekly", "exception"]
-    holiday: str | None
+    holiday: str | None  # name of the national holiday or ponto facultativo on this date
+    holiday_kind: HolidayKind | None = None
+
+
+# Of the package's "optional" category only Carnaval (Monday and Tuesday), Quarta-feira de
+# Cinzas and Corpus Christi are kept, as "ponto facultativo". They are picked by their date
+# relative to Easter rather than by the package's (translated, changeable) names; the other
+# optional entries (Dia do Servidor Público, 24/12, 31/12) fall outside these offsets.
+OPTIONAL_EASTER_OFFSETS = (-48, -47, -46, 60)
 
 
 @lru_cache(maxsize=32)
-def _holidays_for(year: int) -> dict[date, str]:
-    # Default category only: Carnaval and Corpus Christi are optional in the package.
-    return dict(holidays.country_holidays("BR", years=year, language="pt_BR"))
+def _holidays_for(year: int) -> dict[date, Holiday]:
+    found = {day: Holiday(name, "feriado") for day, name in
+             holidays.country_holidays("BR", years=year, language="pt_BR").items()}
+    optional = holidays.country_holidays("BR", years=year, language="pt_BR",
+                                         categories=(holidays.OPTIONAL,))
+    for offset in OPTIONAL_EASTER_OFFSETS:
+        day = easter(year) + timedelta(days=offset)
+        if day in optional and day not in found:
+            found[day] = Holiday(optional[day], "ponto facultativo")
+    return dict(sorted(found.items()))
 
 
-def national_holidays(year: int) -> dict[date, str]:
+def national_holidays(year: int) -> dict[date, Holiday]:
+    """National holidays ("feriado") and selected pontos facultativos of one year, by date."""
     return dict(_holidays_for(year))
 
 
@@ -35,13 +59,15 @@ def effective_hours(restaurant, day: date) -> EffectiveDay | None:
     if version is None:
         return None
     holiday = _holidays_for(day.year).get(day)
+    marks = {"holiday": holiday.name if holiday else None,
+             "holiday_kind": holiday.kind if holiday else None}
     exception = version.exceptions.filter(date=day).first()
     if exception is not None:
         periods = tuple(sorted((p.opens_at, p.closes_at) for p in exception.periods.all()))
-        return EffectiveDay(day, periods, "exception", holiday)
+        return EffectiveDay(day, periods, "exception", **marks)
     periods = tuple(sorted(
         (p.opens_at, p.closes_at) for p in version.weekly_periods.filter(weekday=day.weekday())))
-    return EffectiveDay(day, periods, "weekly", holiday)
+    return EffectiveDay(day, periods, "weekly", **marks)
 
 
 def _minutes(value: time) -> int:

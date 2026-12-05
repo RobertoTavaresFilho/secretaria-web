@@ -113,4 +113,4 @@ Fluxo de uma área, igual para as quatro:
 ### Fuso horário e feriados
 
 - `provision_tenant` aceita `--timezone` (nome IANA, padrão `America/Sao_Paulo`), por exemplo `--timezone America/Manaus`.
-- Os feriados nacionais vêm do pacote Python `holidays` (somente a categoria padrão, sem feriados estaduais ou municipais) e são expostos em `GET /api/config/hours/holidays/?year=AAAA`. Um feriado nacional não altera os horários sozinho; uma exceção cadastrada para a data prevalece.
+- Os feriados nacionais vêm do pacote Python `holidays`, sem feriados estaduais ou municipais, e são expostos em `GET /api/config/hours/holidays/?year=AAAA` como `[{date, name, kind}]`. `kind` é `feriado` (categoria padrão do pacote) ou `ponto facultativo` (só Carnaval, Quarta-feira de Cinzas e Corpus Christi). Sem `year`, vale o ano local do restaurante. Um feriado não altera os horários sozinho; uma exceção cadastrada para a data prevalece.

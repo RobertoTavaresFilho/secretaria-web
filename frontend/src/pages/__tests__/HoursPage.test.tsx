@@ -12,14 +12,23 @@ const content = {
 const version = { number: 1, published_at: "2026-12-01T12:00:00Z", published_by: "Ana Admin" };
 const published = { published: content, version, has_draft: true };
 const draftBody = { content, changes: { added: 0, changed: 0, removed: 0 }, warnings: [] };
-const holidays = [{ date: "2026-12-25", name: "Natal" }];
+const holidaysByYear: Record<string, unknown[]> = {
+  "": [
+    { date: "2026-02-16", name: "Carnaval", kind: "ponto facultativo" },
+    { date: "2026-12-25", name: "Natal", kind: "feriado" },
+  ],
+  "2027": [{ date: "2027-01-01", name: "Confraternização Universal", kind: "feriado" }],
+};
 
 function routes(extra: Record<string, unknown> = {}) {
   return {
     "GET /api/auth/me/": { body: adminUser },
     "GET /api/config/hours/": { body: published },
     "GET /api/config/hours/draft/": { body: draftBody },
-    "GET /api/config/hours/holidays/": { body: holidays },
+    // Without ?year the server uses the restaurant's local year (2026 here).
+    "GET /api/config/hours/holidays/": (_init: RequestInit, url: URL) => ({
+      body: holidaysByYear[url.searchParams.get("year") ?? ""] ?? [],
+    }),
     ...csrfRoute,
     ...extra,
   } as Parameters<typeof mockApi>[0];
@@ -87,12 +96,15 @@ describe("Horários", () => {
     expect(within(monday).getByText(/use 23:59 como fechamento/)).toBeInTheDocument();
   });
 
-  it("lists the national holidays of the year", async () => {
-    mockApi(routes());
+  it("lists the holidays of the current and next year with their kind", async () => {
+    const calls = mockApi(routes());
     renderApp("/horarios");
 
-    const list = await screen.findByRole("list", { name: "Feriados nacionais" });
-    expect(await within(list).findByText(/Natal/)).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Feriados e pontos facultativos nacionais" });
+    expect(await within(list).findByText(/Natal \(feriado\)/)).toBeInTheDocument();
+    expect(within(list).getByText(/Carnaval \(ponto facultativo\)/)).toBeInTheDocument();
+    expect(await within(list).findByText(/01\/01\/2027 — Confraternização Universal/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.path.endsWith("/holidays/"))).toHaveLength(2);
   });
 
   it("sends a closed-all-day exception with no periods", async () => {

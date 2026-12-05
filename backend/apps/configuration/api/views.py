@@ -55,8 +55,8 @@ def holidays_view(request):
             raise ValueError
     except ValueError:
         year = local_today(request.user.restaurant).year
-    return Response([{"date": day.isoformat(), "name": name}
-                     for day, name in sorted(national_holidays(year).items())])
+    return Response([{"date": day.isoformat(), "name": holiday.name, "kind": holiday.kind}
+                     for day, holiday in national_holidays(year).items()])
 
 
 @api_view(["GET", "POST", "PUT", "DELETE"])

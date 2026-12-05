@@ -21,12 +21,24 @@ function normalize(content: HoursContent): HoursContent {
   };
 }
 
+/**
+ * Holidays of the current and the next year. Without `?year` the server answers for the
+ * restaurant's local current year, so the next year is derived from that answer.
+ */
 function useHolidays() {
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   useEffect(() => {
-    api<Holiday[]>(`/api/config/hours/holidays/?year=${new Date().getFullYear()}`)
-      .then(setHolidays)
-      .catch(() => setHolidays([]));
+    let active = true;
+    async function load() {
+      const current = await api<Holiday[]>("/api/config/hours/holidays/");
+      const year = current.length ? Number(current[0].date.slice(0, 4)) : new Date().getFullYear();
+      const next = await api<Holiday[]>(`/api/config/hours/holidays/?year=${year + 1}`);
+      if (active) setHolidays([...current, ...next]);
+    }
+    load().catch(() => active && setHolidays([]));
+    return () => {
+      active = false;
+    };
   }, []);
   return holidays;
 }
@@ -75,9 +87,10 @@ export function HoursPage() {
             onEdit={() => void run(area.startDraft, "Não foi possível iniciar o rascunho.")} />
         </>
       )}
-      <h3 id="holidays-heading">Feriados nacionais</h3>
+      <h3 id="holidays-heading">Feriados e pontos facultativos nacionais</h3>
+      <p className="muted">Só marcam a data: o horário não muda. Para fechar ou mudar o horário, cadastre uma exceção.</p>
       <ul aria-labelledby="holidays-heading">
-        {holidays.map((h) => <li key={h.date}>{formatDate(h.date)} — {h.name}</li>)}
+        {holidays.map((h) => <li key={h.date}>{formatDate(h.date)} — {h.name} ({h.kind})</li>)}
       </ul>
       {isAdmin && <VersionHistory area="hours" />}
     </AreaFrame>

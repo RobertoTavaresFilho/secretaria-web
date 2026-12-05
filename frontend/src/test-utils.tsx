@@ -6,7 +6,7 @@ import { AuthProvider } from "./auth/AuthProvider";
 import { resetCsrfToken } from "./api/client";
 
 export type MockResponse = { status?: number; body?: unknown };
-export type Handler = (init: RequestInit) => MockResponse;
+export type Handler = (init: RequestInit, url: URL) => MockResponse;
 
 export interface FetchCall {
   method: string;
@@ -28,7 +28,7 @@ export function mockApi(routes: Record<string, MockResponse | Handler>) {
     if (!route) {
       return new Response(JSON.stringify({ detail: `unmocked ${key}` }), { status: 599 });
     }
-    const result = typeof route === "function" ? route(init) : route;
+    const result = typeof route === "function" ? route(init, url) : route;
     return new Response(result.body === undefined ? null : JSON.stringify(result.body), {
       status: result.status ?? 200,
       headers: { "Content-Type": "application/json" },

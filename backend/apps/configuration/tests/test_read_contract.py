@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -25,13 +25,24 @@ def publish(client, area, content):
     assert client.post(f"/api/config/{area}/publish/").status_code == 200
 
 
-def test_national_holidays_excludes_optional():
-    found = national_holidays(2026)
+@pytest.mark.parametrize("year,carnival_monday,corpus_christi", [
+    (2026, date(2026, 2, 16), date(2026, 6, 4)),
+    (2027, date(2027, 2, 8), date(2027, 5, 27)),
+])
+def test_national_holidays_include_carnival_and_corpus_christi_as_optional(
+        year, carnival_monday, corpus_christi):
+    found = national_holidays(year)
 
-    assert date(2026, 4, 21) in found
-    assert date(2026, 2, 17) not in found
-    assert date(2026, 6, 4) not in found
-    assert found[date(2026, 12, 25)]
+    assert found[date(year, 4, 21)].kind == "feriado"
+    assert found[date(year, 12, 25)].kind == "feriado"
+    for offset in range(3):  # Carnaval (segunda e terça) e Quarta-feira de Cinzas
+        assert found[carnival_monday + timedelta(days=offset)].kind == "ponto facultativo"
+    assert found[carnival_monday].name == "Carnaval"
+    assert found[carnival_monday + timedelta(days=2)].name == "Quarta-feira de Cinzas"
+    assert found[corpus_christi] == ("Corpus Christi", "ponto facultativo")
+    # Other optional entries of the package stay out.
+    for excluded in (date(year, 10, 28), date(year, 12, 24), date(year, 12, 31)):
+        assert excluded not in found
 
 
 @pytest.mark.django_db
