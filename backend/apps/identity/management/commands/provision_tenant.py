@@ -12,10 +12,14 @@ class Command(BaseCommand):
         parser.add_argument(
             "--admin-email", required=True, help="E-mail do primeiro administrador."
         )
+        parser.add_argument(
+            "--timezone", default="America/Sao_Paulo", help="Fuso horário (IANA) do restaurante."
+        )
 
-    def handle(self, *args, name, slug, admin_email, **options):
+    def handle(self, *args, name, slug, admin_email, timezone, **options):
         try:
-            admin = provision_tenant(name=name, slug=slug, admin_email=admin_email)
+            admin = provision_tenant(name=name, slug=slug, admin_email=admin_email,
+                                    timezone=timezone)
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
         self.stdout.write(self.style.SUCCESS(

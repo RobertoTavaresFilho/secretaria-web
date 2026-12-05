@@ -14,10 +14,16 @@ export function resetCsrfToken() {
 
 export class ApiError extends Error {
   readonly status: number;
+  /**
+   * Per-item messages: the `errors` list some endpoints return next to `detail` (e.g. publish
+   * rejections), or every message of a DRF field-error body, however deeply nested.
+   */
+  readonly errors: string[];
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, errors: string[] = []) {
     super(message);
     this.status = status;
+    this.errors = errors;
   }
 }
 
@@ -38,7 +44,28 @@ async function csrfToken(): Promise<string> {
   return cachedCsrfToken;
 }
 
-type Method = "GET" | "POST" | "PATCH";
+/** Every string inside a DRF error body, in order: {"weekly": ["..."]}, {"items": {"0": {"name": ["..."]}}}. */
+function collectMessages(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(collectMessages);
+  if (value && typeof value === "object") return Object.values(value).flatMap(collectMessages);
+  return [];
+}
+
+/** Message and per-item list of an error body: `detail` + `errors`, or a DRF field-error body. */
+function errorDetail(data: unknown): { message: string | null; errors: string[] } {
+  if (!data || typeof data !== "object") return { message: null, errors: [] };
+  if ("detail" in data && typeof data.detail === "string") {
+    const errors = "errors" in data && Array.isArray(data.errors)
+      ? data.errors.filter((e): e is string => typeof e === "string")
+      : [];
+    return { message: data.detail, errors };
+  }
+  const errors = collectMessages(data);
+  return { message: errors[0] ?? null, errors };
+}
+
+type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
 export async function api<T>(path: string, options: { method?: Method; body?: unknown } = {}) {
   const method = options.method ?? "GET";
@@ -53,13 +80,11 @@ export async function api<T>(path: string, options: { method?: Method; body?: un
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
+  if (response.status === 204) return null as T;
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const detail =
-      data && typeof data === "object" && "detail" in data && typeof data.detail === "string"
-        ? data.detail
-        : "Não foi possível concluir a operação.";
-    throw new ApiError(response.status, detail);
+    const { message, errors } = errorDetail(data);
+    throw new ApiError(response.status, message ?? "Não foi possível concluir a operação.", errors);
   }
   return data as T;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Task 9 end-to-end walkthrough against the running Docker Compose stack,
+# E0/E1/E2 end-to-end walkthrough against the running Docker Compose stack,
 # going through the Vite proxy exactly as the browser would.
 set -u
 BASE=http://localhost:5173
@@ -85,6 +85,42 @@ for action in tenant.provisioned invitation.created invitation.accepted session.
   check "audit has $action" yes "$(grep -q "\"$action\"" "$WORK/last" && echo yes || echo no)"
 done
 check "audit has no password" 0 "$(grep -c "$PW" "$WORK/last")"
+
+echo "== 7. Configuração operacional (E2) pelo proxy"
+check "alfa status: reservations disabled at start" yes "$(call adminA GET /api/config/status/ >/dev/null; grep -q '"reservations_enabled":false' "$WORK/last" && echo yes || echo no)"
+# Regras de reserva: publicar com campos faltando é recusado; depois do preenchimento passa.
+check "rules draft create" 201 "$(call adminA POST /api/config/reservation-rules/draft/)"
+check "rules draft partial save" 200 "$(call adminA PUT /api/config/reservation-rules/draft/ '{"total_capacity":40}')"
+check "rules publish with missing fields" 400 "$(call adminA POST /api/config/reservation-rules/publish/)"
+check "rules draft complete save" 200 "$(call adminA PUT /api/config/reservation-rules/draft/ '{"total_capacity":40,"max_reservations_per_slot":6,"slot_interval_minutes":30,"booking_window_minutes":60,"late_tolerance_minutes":15}')"
+check "rules publish complete" 200 "$(call adminA POST /api/config/reservation-rules/publish/)"
+# Horários com dois períodos.
+check "hours draft create" 201 "$(call adminA POST /api/config/hours/draft/)"
+check "hours draft save two periods" 200 "$(call adminA PUT /api/config/hours/draft/ '{"weekly":[{"weekday":4,"opens_at":"11:30","closes_at":"15:00"},{"weekday":4,"opens_at":"18:00","closes_at":"23:00"}],"exceptions":[]}')"
+check "hours publish" 200 "$(call adminA POST /api/config/hours/publish/)"
+check "hours read published" 200 "$(call adminA GET /api/config/hours/)"
+check "hours times returned as HH:MM (no seconds)" yes "$(grep -q '"opens_at":"11:30"' "$WORK/last" && ! grep -Eq '"(opens_at|closes_at)":"[0-9]{2}:[0-9]{2}:[0-9]{2}"' "$WORK/last" && echo yes || echo no)"
+check "hours has two periods" 2 "$(grep -o '"weekday":4' "$WORK/last" | wc -l | tr -d ' ')"
+check "holidays list" 200 "$(call adminA GET '/api/config/hours/holidays/?year=2026')"
+check "carnival is ponto facultativo" yes "$(grep -q '"date":"2026-02-17","name":"Carnaval","kind":"ponto facultativo"' "$WORK/last" && echo yes || echo no)"
+check "christmas is feriado" yes "$(grep -q '"date":"2026-12-25","name":"Natal","kind":"feriado"' "$WORK/last" && echo yes || echo no)"
+# Cardápio: bebida com preço, carne sem preço (incluída no rodízio).
+check "menu draft create" 201 "$(call adminA POST /api/config/menu/draft/)"
+check "menu draft save" 200 "$(call adminA PUT /api/config/menu/draft/ '{"categories":[{"key":null,"name":"Bebidas","position":0,"items":[{"key":null,"name":"Refrigerante","description":"Lata 350 ml","price_cents":600,"position":0}]},{"key":null,"name":"Carnes","position":1,"items":[{"key":null,"name":"Picanha","description":"","price_cents":null,"position":0}]}]}')"
+check "menu publish" 200 "$(call adminA POST /api/config/menu/publish/)"
+check "menu read published" 200 "$(call adminA GET /api/config/menu/)"
+check "drink has price 600" yes "$(grep -Eq '"name":"Refrigerante"[^}]*"price_cents":600' "$WORK/last" && echo yes || echo no)"
+check "meat has no price" yes "$(grep -Eq '"name":"Picanha"[^}]*"price_cents":null' "$WORK/last" && echo yes || echo no)"
+check "alfa status: reservations enabled" yes "$(call adminA GET /api/config/status/ >/dev/null; grep -q '"reservations_enabled":true' "$WORK/last" && echo yes || echo no)"
+# Gerente: lê, mas não altera.
+check "manager login" 200 "$(call mgr3 POST /api/auth/login/ "{\"email\":\"$A_MGR\",\"password\":\"$PW\"}")"
+check "manager reads published menu" 200 "$(call mgr3 GET /api/config/menu/)"
+check "manager sees published menu content" yes "$(grep -q 'Refrigerante' "$WORK/last" && echo yes || echo no)"
+check "manager cannot create draft" 403 "$(call mgr3 POST /api/config/menu/draft/)"
+# Beta não enxerga nada do Alfa.
+check "beta reads menu" 200 "$(call adminB GET /api/config/menu/)"
+check "beta menu published is null" yes "$(grep -q '"published":null' "$WORK/last" && echo yes || echo no)"
+check "beta status: reservations disabled" yes "$(call adminB GET /api/config/status/ >/dev/null; grep -q '"reservations_enabled":false' "$WORK/last" && echo yes || echo no)"
 
 rm -rf "$WORK"
 echo "== RESULT: $FAILS failure(s)"

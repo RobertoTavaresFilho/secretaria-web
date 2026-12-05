@@ -3,7 +3,13 @@ import { AuthProvider, ROLE_LABELS, useAuth } from "./auth/AuthProvider";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { EmployeesPage } from "./pages/EmployeesPage";
+import { HoursPage } from "./pages/HoursPage";
+import { KnowledgePage } from "./pages/KnowledgePage";
 import { LoginPage } from "./pages/LoginPage";
+import { MenuPage } from "./pages/MenuPage";
+import { ReservationRulesPage } from "./pages/ReservationRulesPage";
+import { RestaurantProfilePage } from "./pages/RestaurantProfilePage";
+import { SetupChecklist } from "./pages/SetupChecklist";
 import { PasswordResetConfirmPage, PasswordResetPage } from "./pages/PasswordResetPage";
 
 function Header() {
@@ -21,6 +27,15 @@ function Header() {
       {user && (
         <nav aria-label="Principal">
           <Link to="/">Início</Link>
+          {user.role !== "attendant" && (
+            <>
+              <Link to="/restaurante">Restaurante</Link>
+              <Link to="/horarios">Horários</Link>
+              <Link to="/regras-de-reserva">Regras de reserva</Link>
+              <Link to="/cardapio">Cardápio</Link>
+              <Link to="/base-de-conhecimento">Base de conhecimento</Link>
+            </>
+          )}
           {user.role === "admin" && <Link to="/funcionarios">Funcionários</Link>}
           <span className="muted user-email">{user.email}</span>
           <button type="button" className="secondary" onClick={() => void handleLogout()}>Sair</button>
@@ -38,6 +53,7 @@ function HomePage() {
       <h2>Início</h2>
       <p>Olá, {user.name || user.email}.</p>
       <p className="muted">Perfil: {ROLE_LABELS[user.role]}</p>
+      {user.role === "admin" && <SetupChecklist />}
     </section>
   );
 }
@@ -55,6 +71,16 @@ export function AppRoutes() {
           <Route path="/" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
           <Route path="/funcionarios"
             element={<ProtectedRoute role="admin"><EmployeesPage /></ProtectedRoute>} />
+          <Route path="/restaurante"
+            element={<ProtectedRoute role={["admin", "manager"]}><RestaurantProfilePage /></ProtectedRoute>} />
+          <Route path="/regras-de-reserva"
+            element={<ProtectedRoute role={["admin", "manager"]}><ReservationRulesPage /></ProtectedRoute>} />
+          <Route path="/horarios"
+            element={<ProtectedRoute role={["admin", "manager"]}><HoursPage /></ProtectedRoute>} />
+          <Route path="/cardapio"
+            element={<ProtectedRoute role={["admin", "manager"]}><MenuPage /></ProtectedRoute>} />
+          <Route path="/base-de-conhecimento"
+            element={<ProtectedRoute role={["admin", "manager"]}><KnowledgePage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

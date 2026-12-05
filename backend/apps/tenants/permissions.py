@@ -39,6 +39,10 @@ class CanViewKnowledge(CanViewDashboard):
     pass
 
 
+class CanViewConfiguration(CanViewDashboard):
+    pass
+
+
 class CanManageKnowledge(RolePermission):
     allowed_roles = frozenset({"admin"})
 

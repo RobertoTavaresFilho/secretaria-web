@@ -87,3 +87,4 @@ td.actions { display: flex; flex-wrap: wrap; gap: 8px; }
   td::before { content: attr(data-label) ": "; font-weight: 600; color: var(--muted); }
   td.actions::before { content: none; }
 }
+.warning { color: #8a5a00; }
