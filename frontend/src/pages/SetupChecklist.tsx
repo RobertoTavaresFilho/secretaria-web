@@ -2,18 +2,21 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { AreaSlug } from "../config/types";
+import type { ConnectionStatus } from "../whatsapp/types";
 
 interface SetupStatus {
   profile_complete: boolean;
   areas: Record<AreaSlug, { published: boolean; has_draft: boolean }>;
+  whatsapp?: ConnectionStatus;
 }
 
-type ItemState = "done" | "draft" | "pending";
+type ItemState = "done" | "draft" | "pending" | "failed";
 
 const STATE_LABELS: Record<ItemState, string> = {
   done: "Concluído",
   draft: "Rascunho não publicado",
   pending: "Pendente",
+  failed: "Com falha",
 };
 
 function areaState(area: { published: boolean; has_draft: boolean } | undefined): ItemState {
@@ -44,6 +47,11 @@ export function SetupChecklist() {
     { label: "Regras de reserva", to: "/regras-de-reserva", state: areaState(status.areas["reservation-rules"]) },
     { label: "Cardápio", to: "/cardapio", state: areaState(status.areas.menu) },
     { label: "Base de conhecimento", to: "/base-de-conhecimento", state: areaState(status.areas.knowledge) },
+    {
+      label: "WhatsApp",
+      to: "/whatsapp",
+      state: status.whatsapp === "active" ? "done" : status.whatsapp === "failed" ? "failed" : "pending",
+    },
   ];
 
   return (

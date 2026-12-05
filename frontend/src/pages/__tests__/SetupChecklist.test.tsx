@@ -30,6 +30,25 @@ describe("Checklist de primeiros passos", () => {
     expect(within(checklist).getByRole("link", { name: "Regras de reserva" })).toHaveAttribute("href", "/regras-de-reserva");
   });
 
+  it("checklist shows WhatsApp item states", async () => {
+    const expected: [string | undefined, string][] = [
+      ["active", "Concluído"], ["failed", "Com falha"], ["connecting", "Pendente"],
+      ["disconnected", "Pendente"], ["not_connected", "Pendente"], [undefined, "Pendente"],
+    ];
+    for (const [whatsapp, label] of expected) {
+      mockApi({
+        "GET /api/auth/me/": { body: adminUser },
+        "GET /api/config/status/": { body: { ...status, whatsapp } },
+      });
+      const { unmount } = renderApp("/");
+      const checklist = await screen.findByRole("region", { name: "Primeiros passos" });
+      const link = within(checklist).getByRole("link", { name: "WhatsApp" });
+      expect(link).toHaveAttribute("href", "/whatsapp");
+      expect(link.closest("li")).toHaveTextContent(label);
+      unmount();
+    }
+  });
+
   it("marks the profile as pending when incomplete", async () => {
     mockApi({
       "GET /api/auth/me/": { body: adminUser },
