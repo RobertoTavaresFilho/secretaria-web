@@ -41,7 +41,6 @@ def _record(conversation, kind, actor, from_status, to_status, reason="", reason
 def _locked(conversation_id, user) -> Conversation:
     """Lock the conversation row; 404-equivalent when it is not the user's restaurant."""
     return (Conversation.objects.select_for_update()
-            .select_related("restaurant")
             .get(pk=conversation_id, restaurant_id=user.restaurant_id))
 
 
@@ -54,14 +53,15 @@ def route_inbound(conversation, message) -> bool:
     reason = REASONS_BY_KIND.get(message.kind, REASON_NO_AUTOMATION)
     origin = [S.AUTOMATION, S.CLOSED]
     previous = conversation.status
-    changed = Conversation.objects.filter(pk=conversation.pk, status__in=origin).update(
-        status=S.WAITING_HUMAN, handoff_reason=reason, waiting_since=timezone.now(),
-        alert_level=0, assigned_to=None)
-    if not changed:
-        return False
-    conversation.refresh_from_db()
-    _record(conversation, Kind.HANDOFF, None, previous, S.WAITING_HUMAN, reason=reason,
-            reason_code=message.kind)
+    with transaction.atomic():
+        changed = Conversation.objects.filter(pk=conversation.pk, status__in=origin).update(
+            status=S.WAITING_HUMAN, handoff_reason=reason, waiting_since=timezone.now(),
+            alert_level=0, assigned_to=None)
+        if not changed:
+            return False
+        conversation.refresh_from_db()
+        _record(conversation, Kind.HANDOFF, None, previous, S.WAITING_HUMAN, reason=reason,
+                reason_code=message.kind)
     return True
 
 
@@ -86,10 +86,10 @@ def assume(conversation_id, user) -> Conversation:
 
 
 def transfer(conversation_id, user) -> Conversation:
-    if user.role not in MANAGERS:
-        raise PermissionError("Só administrador ou gerente pode transferir.")
     with transaction.atomic():
         conversation = _locked(conversation_id, user)
+        if user.role not in MANAGERS:
+            raise PermissionError("Só administrador ou gerente pode transferir.")
         if conversation.status != S.HUMAN:
             raise ConversationConflict(STATE_CHANGED)
         if conversation.assigned_to_id == user.pk:
@@ -136,4 +136,5 @@ def close(conversation_id, user) -> Conversation:
 
 def return_to_automation(conversation_id, user) -> Conversation:
     return _leave_human(conversation_id, user, Kind.RETURNED, S.AUTOMATION,
-                        {"assigned_to": None, "alert_level": 0, "waiting_since": None})
+                        {"assigned_to": None, "alert_level": 0, "waiting_since": None,
+                         "handoff_reason": ""})

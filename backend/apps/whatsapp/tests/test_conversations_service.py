@@ -141,3 +141,31 @@ def test_transitions_record_event_and_audit_without_content(conv, people):
         assert set(a.metadata) <= {"from_status", "to_status", "reason_code"}
         assert "segredo-do-cliente" not in str(a.metadata)
     assert audits[1].actor == people["attendant"]
+
+
+@pytest.mark.parametrize("fn", ["transfer", "close", "return_to_automation"])
+def test_foreign_tenant_not_found_for_every_transition(conv, people, fn):
+    svc.assume(conv.pk, people["admin"])
+    for user in (people["foreign_admin"],):
+        with pytest.raises(Conversation.DoesNotExist):
+            getattr(svc, fn)(conv.pk, user)
+
+
+def test_transfer_by_foreign_non_manager_is_not_found(conv, people, tenants):
+    from apps.identity.models import User
+    foreign_attendant = User.objects.create_user(
+        email="fa@example.com", password="Initial-password-123", restaurant=tenants[1],
+        role=User.Role.ATTENDANT, is_active=True)
+    with pytest.raises(Conversation.DoesNotExist):
+        svc.transfer(conv.pk, foreign_attendant)
+
+
+def test_audit_rows_for_transferred_and_returned(conv, people):
+    svc.assume(conv.pk, people["attendant"])
+    svc.transfer(conv.pk, people["manager"])
+    svc.return_to_automation(conv.pk, people["manager"])
+    actions = set(AuditEvent.objects.filter(action__startswith="conversation.")
+                  .values_list("action", flat=True))
+    assert {"conversation.transferred", "conversation.returned"} <= actions
+    conv.refresh_from_db()
+    assert conv.handoff_reason == ""
