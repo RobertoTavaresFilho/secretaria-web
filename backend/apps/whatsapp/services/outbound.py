@@ -38,6 +38,11 @@ def queue_text(conversation, text: str, *, is_welcome: bool = False) -> Message:
 
 
 def flush_pending(connection) -> int:
+    """Schedule every pending outbound message of the restaurant, after the commit.
+
+    Dispatching on commit matters: callers activate the connection in the same transaction,
+    and a worker must not read the connection before that change is visible.
+    """
     from apps.whatsapp.tasks import send_message
 
     ids = list(Message.objects.filter(
@@ -45,7 +50,7 @@ def flush_pending(connection) -> int:
         status=Message.Status.PENDING,
     ).order_by("id").values_list("id", flat=True))
     for message_id in ids:
-        send_message.delay(message_id)
+        transaction.on_commit(lambda message_id=message_id: send_message.delay(message_id))
     return len(ids)
 
 

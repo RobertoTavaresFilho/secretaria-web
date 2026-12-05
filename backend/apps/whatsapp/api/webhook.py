@@ -59,11 +59,13 @@ def _signature_ok(body: bytes, header: str) -> bool:
 
 def _dispatch(event_id):
     # The row is already committed. If the broker is down we still answer 200; the event stays
-    # "received" and Task 5's requeue_stale reschedules it, so it is not lost.
+    # "received" and requeue_stale (tasks.py) reschedules it, so it is not lost.
     try:
         process_webhook_event.delay(event_id)
-    except Exception:
-        logger.warning("Could not schedule webhook event id=%s", event_id, exc_info=True)
+    except Exception as exc:
+        # No traceback: it may carry the broker URL and its credentials.
+        logger.warning("Could not schedule webhook event id=%s (%s)", event_id,
+                       type(exc).__name__)
 
 
 def _store(items):

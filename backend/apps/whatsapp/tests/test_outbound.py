@@ -194,7 +194,8 @@ def test_credential_error_fails_connection_once_and_keeps_pending(setup, graph_s
     assert len(graph_stub.calls) == 1
 
 
-def test_flush_pending_sends_after_reactivation_only_inside_window(tenants, graph_stub):
+def test_flush_pending_sends_after_reactivation_only_inside_window(
+        tenants, graph_stub, django_capture_on_commit_callbacks):
     restaurant = tenants[0]
     conn = make_connection(restaurant, status="connecting")
     inside = make_conversation(restaurant, 1, wa_id="551111")
@@ -206,11 +207,24 @@ def test_flush_pending_sends_after_reactivation_only_inside_window(tenants, grap
     assert Message.objects.filter(status="pending").count() == 2
     WhatsAppConnection.objects.filter(pk=conn.pk).update(status="active")
     conn.refresh_from_db()
-    assert outbound.flush_pending(conn) == 2
+    with django_capture_on_commit_callbacks(execute=True):
+        assert outbound.flush_pending(conn) == 2
     m_in.refresh_from_db()
     m_out.refresh_from_db()
     assert m_in.status == "sent"
     assert m_out.status == "not_sent_window"
+
+
+def test_flush_pending_dispatches_only_on_commit(tenants, graph_stub,
+                                                django_capture_on_commit_callbacks):
+    conn = make_connection(tenants[0])
+    msg = outbound.queue_text(make_conversation(tenants[0]), "Oi")
+    with django_capture_on_commit_callbacks() as callbacks:
+        assert outbound.flush_pending(conn) == 1
+    assert len(callbacks) == 1
+    msg.refresh_from_db()
+    assert msg.status == "pending"
+    assert graph_stub.calls == []
 
 
 def test_flush_pending_ignores_other_tenants(tenants, graph_stub):

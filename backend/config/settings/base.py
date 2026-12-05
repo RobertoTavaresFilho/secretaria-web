@@ -145,4 +145,9 @@ WHATSAPP_FAKE_GRAPH = os.environ.get("WHATSAPP_FAKE_GRAPH", "false").lower() == 
 
 CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 CELERY_TASK_ACKS_LATE = True
-CELERY_BEAT_SCHEDULE = {}  # filled in by the WhatsApp tasks
+CELERY_BEAT_SCHEDULE = {
+    "whatsapp-requeue-stale": {
+        "task": "apps.whatsapp.tasks.requeue_stale",
+        "schedule": 60.0,
+    },
+}
