@@ -35,6 +35,10 @@ AUTO_RETURN_AFTER = timedelta(hours=2)
 ALERT_REASONS = {1: "30 min sem atividade", 2: "60 min sem atividade"}
 
 
+class ReplyRejected(ValueError):
+    """The reply text or timing is invalid (blank, too long, outside the 24h window)."""
+
+
 class ConversationConflict(Exception):
     def __init__(self, detail: str):
         super().__init__(detail)
@@ -58,18 +62,34 @@ def _locked(conversation_id, user) -> Conversation:
             .get(pk=conversation_id, restaurant_id=user.restaurant_id))
 
 
+def _is_manager(user) -> bool:
+    return user.role in MANAGERS
+
+
+def _owns(conversation, user) -> bool:
+    return conversation.status == S.HUMAN and conversation.assigned_to_id == user.pk
+
+
+def _can_transfer(conversation, user) -> bool:
+    return _is_manager(user) and conversation.status == S.HUMAN and not _owns(conversation, user)
+
+
+def _can_leave(conversation, user, kind) -> bool:
+    """Close/return rules: the owner or a manager leaves `human`; only a manager returns
+    a conversation that is still waiting."""
+    if conversation.status == S.HUMAN:
+        return _is_manager(user) or _owns(conversation, user)
+    return conversation.status == S.WAITING_HUMAN and kind == Kind.RETURNED and _is_manager(user)
+
+
 def permissions_for(conversation, user) -> dict:
-    """What `user` may do with `conversation` right now; mirrors the service rules below."""
-    is_manager = user.role in MANAGERS
-    status = conversation.status
-    owner = status == S.HUMAN and conversation.assigned_to_id == user.pk
+    """What `user` may do with `conversation` right now; uses the same predicates as the actions."""
     return {
-        "assume": status != S.HUMAN,
-        "transfer": is_manager and status == S.HUMAN and not owner,
-        "close": status == S.HUMAN and (is_manager or owner),
-        "return": ((status == S.HUMAN and (is_manager or owner))
-                   or (status == S.WAITING_HUMAN and is_manager)),
-        "reply": owner,
+        "assume": conversation.status != S.HUMAN,
+        "transfer": _can_transfer(conversation, user),
+        "close": _can_leave(conversation, user, Kind.CLOSED),
+        "return": _can_leave(conversation, user, Kind.RETURNED),
+        "reply": _owns(conversation, user),
     }
 
 
@@ -117,11 +137,11 @@ def assume(conversation_id, user) -> Conversation:
 def transfer(conversation_id, user) -> Conversation:
     with transaction.atomic():
         conversation = _locked(conversation_id, user)
-        if user.role not in MANAGERS:
+        if not _is_manager(user):
             raise PermissionError("Só administrador ou gerente pode transferir.")
         if conversation.status != S.HUMAN:
             raise ConversationConflict(STATE_CHANGED)
-        if conversation.assigned_to_id == user.pk:
+        if not _can_transfer(conversation, user):
             raise ConversationConflict("Você já está atendendo esta conversa.")
         now = timezone.now()
         changed = Conversation.objects.filter(
@@ -138,13 +158,12 @@ def _leave_human(conversation_id, user, kind, new_status, extra) -> Conversation
     with transaction.atomic():
         conversation = _locked(conversation_id, user)
         previous = conversation.status
-        is_manager = user.role in MANAGERS
         if previous == S.HUMAN:
-            if not (is_manager or conversation.assigned_to_id == user.pk):
+            if not _can_leave(conversation, user, kind):
                 raise PermissionError("Só o responsável, administrador ou gerente pode fazer isso.")
             origin = [S.HUMAN]
         elif previous == S.WAITING_HUMAN and kind == Kind.RETURNED:
-            if not is_manager:
+            if not _can_leave(conversation, user, kind):
                 raise PermissionError("Só administrador ou gerente pode devolver esta conversa.")
             origin = [S.WAITING_HUMAN]
         else:
@@ -181,12 +200,12 @@ def queue_human_reply(conversation_id, user, text) -> Message:
             raise ConversationConflict(REPLY_NOT_ASSIGNED)
         text = (text or "").strip()
         if not text:
-            raise ValueError(REPLY_BLANK)
+            raise ReplyRejected(REPLY_BLANK)
         if len(text) > MAX_REPLY_LENGTH:
-            raise ValueError(REPLY_TOO_LONG)
+            raise ReplyRejected(REPLY_TOO_LONG)
         last_inbound = conversation.last_inbound_at
         if last_inbound is None or timezone.now() - last_inbound > outbound.WINDOW:
-            raise ValueError(REPLY_OUTSIDE_WINDOW)
+            raise ReplyRejected(REPLY_OUTSIDE_WINDOW)
         message = outbound.queue_text(conversation, text, sent_by=user)
         Conversation.objects.filter(pk=conversation.pk).update(
             last_human_activity_at=timezone.now(), alert_level=0)

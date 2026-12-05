@@ -4,6 +4,8 @@ from rest_framework import status as http
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.audit.models import AuditEvent
+from apps.audit.services import record_event
 from apps.tenants.permissions import RestaurantMember
 from apps.whatsapp.api.panel import MAX_PAGE, PAGE_SIZE, _message_payload
 from apps.whatsapp.models import Conversation, Message
@@ -31,11 +33,18 @@ def _contact(customer):
     return customer.profile_name or mask_phone(customer.wa_id)
 
 
+def _kind_label(kind):
+    try:
+        return Message.Kind(kind).label
+    except ValueError:
+        return Message.Kind.OTHER.label
+
+
 def _preview(message):
     if message is None:
         return None
     text = (message.text or "").strip()
-    preview = text[:PREVIEW_LENGTH] if text else Message.Kind(message.kind).label
+    preview = text[:PREVIEW_LENGTH] if text else _kind_label(message.kind)
     return {"preview": preview, "direction": message.direction,
             "created_at": message.created_at}
 
@@ -150,7 +159,7 @@ def messages_view(request, pk):
     return Response({"results": results, "next_page": next_page})
 
 
-def _run(request, pk, action):
+def _run(request, pk, action, name):
     try:
         conversation = action(pk, request.user)
     except Conversation.DoesNotExist:
@@ -158,26 +167,29 @@ def _run(request, pk, action):
     except service.ConversationConflict as exc:
         return None, Response({"detail": exc.detail}, status=http.HTTP_409_CONFLICT)
     except PermissionError as exc:
+        record_event(actor=request.user, tenant=request.user.restaurant,
+                     action="authorization.denied", result=AuditEvent.Result.DENIED,
+                     metadata={"permission": name, "method": request.method})
         return None, Response({"detail": str(exc)}, status=http.HTTP_403_FORBIDDEN)
-    except ValueError as exc:
+    except service.ReplyRejected as exc:
         return None, Response({"detail": str(exc)}, status=http.HTTP_400_BAD_REQUEST)
     return conversation, None
 
 
-def _transition(action):
+def _transition(action, name):
     @api_view(["POST"])
     @permission_classes([RestaurantMember])
     def view(request, pk):
-        conversation, error = _run(request, pk, action)
+        conversation, error = _run(request, pk, action, name)
         return error or Response(_detail(request, conversation))
 
     return view
 
 
-assume_view = _transition(service.assume)
-transfer_view = _transition(service.transfer)
-close_view = _transition(service.close)
-return_view = _transition(service.return_to_automation)
+assume_view = _transition(service.assume, "assume")
+transfer_view = _transition(service.transfer, "transfer")
+close_view = _transition(service.close, "close")
+return_view = _transition(service.return_to_automation, "return")
 
 
 @api_view(["POST"])
@@ -186,7 +198,8 @@ def reply_view(request, pk):
     text = request.data.get("text") if hasattr(request.data, "get") else None
     if text is not None and not isinstance(text, str):
         return Response({"detail": service.REPLY_BLANK}, status=http.HTTP_400_BAD_REQUEST)
-    message, error = _run(request, pk, lambda i, user: service.queue_human_reply(i, user, text))
+    message, error = _run(
+        request, pk, lambda i, user: service.queue_human_reply(i, user, text), "reply")
     if error:
         return error
     message = (Message.objects.select_related("conversation__customer", "sent_by")

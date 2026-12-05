@@ -41,7 +41,8 @@ def test_list_filters_order_and_counts(people, client_for, django_assert_max_num
     auto = make_conv(r, "5511900000006", S.AUTOMATION)
     msg(human_a, "primeira")
     msg(human_b, "x" * 200)
-    msg(human_a, "ultima de A", direction="outbound")
+    last_a = msg(human_a, "ultima de A", direction="outbound")
+    Message.objects.filter(pk=last_a.pk).update(created_at=timezone.now() + timedelta(minutes=1))
     msg(auto, "", kind="audio")
     for c in (late, early):
         msg(c)
@@ -52,8 +53,8 @@ def test_list_filters_order_and_counts(people, client_for, django_assert_max_num
     waiting = client.get(BASE, {"status": "waiting_human"}).json()
     assert [i["id"] for i in waiting["results"]] == [early.pk, late.pk]
     human = client.get(BASE, {"status": "human"}).json()
-    assert human["results"][0]["id"] == human_a.pk or human["results"][0]["id"] in {
-        human_b.pk, human_a.pk}
+    # human_a has the newest message (its outbound reply); human_b next; the rest have none.
+    assert [i["id"] for i in human["results"]][:2] == [human_a.pk, human_b.pk]
     item = {i["id"]: i for i in human["results"]}[human_a.pk]
     assert item["last_message"]["preview"] == "ultima de A"
     assert item["last_message"]["direction"] == "outbound"
@@ -128,12 +129,15 @@ def test_attendant_can_assume_reply_close_own_but_not_transfer(people, client_fo
     assert reply.json()["text"] == "Olá!" and reply.json()["direction"] == "outbound"
     assert reply.json()["sent_by_name"]
     assert client.post(f"{BASE}{conv.pk}/transfer/").status_code == 403
+    denied = AuditEvent.objects.filter(action="authorization.denied", actor=att)
+    assert denied.filter(metadata__permission="transfer", metadata__method="POST").count() == 1
     assert AuditEvent.objects.filter(action="conversation.replied").count() == 1
     closed = client.post(f"{BASE}{conv.pk}/close/")
     assert closed.status_code == 200 and closed.json()["status"] == "closed"
     other = make_conv(r, "5511977776666", S.HUMAN, assigned_to=people["admin"])
     forbidden = client.post(f"{BASE}{other.pk}/close/")
     assert forbidden.status_code == 403 and "detail" in forbidden.json()
+    assert denied.filter(metadata__permission="close").count() == 1
     assert client.post(f"{BASE}{other.pk}/return/").status_code == 403
     mgr = client_for(people["manager"]).post(f"{BASE}{other.pk}/transfer/")
     assert mgr.status_code == 200 and mgr.json()["assigned_to"]["id"] == people["manager"].pk
