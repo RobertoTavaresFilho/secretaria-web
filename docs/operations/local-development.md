@@ -36,9 +36,10 @@ Com a stack no ar, `bash scripts/e2e-walkthrough.sh` percorre pelo proxy do Vite
 - isolamento entre restaurantes (404 ao ler, alterar ou encerrar sessões de funcionário de outro restaurante, e `tenant_id` ignorado);
 - eventos de auditoria, sem senha registrada;
 - WhatsApp (E3): conexão do Alfa com o token fake (`connecting`), boas-vindas configurada pelo administrador, POST assinado no webhook (status `active`, mensagem recebida e boas-vindas enviada, processadas pelo worker), reenvio do mesmo POST sem duplicar mensagens, assinatura errada ou ausente com 403, desafio de verificação, gerente lendo (200) e recebendo 403 ao editar ou desconectar, Beta com `not_connected` e lista vazia, desconexão mantendo o histórico;
+- conversas e atendimento humano (E4): um atendente é convidado e entra; uma mensagem de cliente (webhook assinado) deixa a conversa em `waiting_human` e `counts.waiting_human` fica maior ou igual a 1; o atendente assume (200) e o gerente recebe 409 ao tentar assumir; o atendente responde (201) e a mensagem fica `sent` no cliente simulado; o gerente transfere para si (200) e a resposta do atendente passa a receber 409; o gerente conclui e uma nova mensagem do cliente devolve a conversa a `waiting_human`; o admin do Beta recebe 404 na conversa do Alfa e não vê o contato na lista;
 - configuração operacional (E2): regras de reserva (publicação recusada com campos faltando e aceita depois), horários com dois períodos retornados como `HH:MM`, cardápio com item com preço e item sem preço, gerente lendo o cardápio publicado e recebendo 403 ao criar rascunho, restaurante Beta com `published: null` e `reservations_enabled: true` apenas no Alfa.
 
-Verificado em 05/12/2026: 0 falhas (E0/E1, E2 e E3). Requer bash (Git Bash no Windows), `curl` e `openssl`. A seção do WhatsApp chama o webhook direto no backend (`localhost:8000`), assinado com o segredo de desenvolvimento, e espera o worker com tentativas de até cerca de 20 segundos. O login tem limite de 10 por minuto por endereço: rodar o roteiro várias vezes seguidas pode causar falhas por HTTP 429; aguarde cerca de um minuto entre as execuções.
+Verificado em 05/12/2026: 0 falhas (E0/E1, E2, E3 e E4). Requer bash (Git Bash no Windows), `curl` e `openssl`. A seção do E4 reconecta o Alfa com outro `phone_number_id` (a seção do E3 termina desconectando) e usa um cliente novo a cada execução (número derivado do horário). As seções do WhatsApp chamam o webhook direto no backend (`localhost:8000`), assinado com o segredo de desenvolvimento, e espera o worker com tentativas de até cerca de 20 segundos. O login tem limite de 10 por minuto por endereço: rodar o roteiro várias vezes seguidas pode causar falhas por HTTP 429; aguarde cerca de um minuto entre as execuções.
 
 ## Testes do backend contra o PostgreSQL do Compose
 
@@ -196,3 +197,24 @@ Para quando o app da Meta e o número de teste existirem (ainda pendente):
 8. Registre o resultado (e o comportamento de mensagens fora da janela de 24h) no handoff.
 
 Mensagens fora da janela de 24h ficam como "não enviada (fora da janela)": templates (DP-019) estão fora do escopo do E3.
+
+## Conversas e atendimento humano (E4): tarefa de varredura e o que a equipe vê
+
+### Tarefa `sweep_conversations`
+
+O beat agenda `apps.whatsapp.tasks.sweep_conversations` a cada 60 segundos (entrada `whatsapp-sweep-conversations` em `config/settings/base.py`). Ela roda no worker, não precisa de configuração nova e é segura contra execuções simultâneas, porque cada passo é um UPDATE condicional ao estado da conversa. Para cada conversa em atendimento humano (`human`), conta o tempo desde a última atividade humana (assumir, transferir ou responder):
+
+- aos 30 minutos, alerta de nível 1 (visível para o responsável);
+- aos 60 minutos, alerta de nível 2 (visível para toda a equipe);
+- às 2 horas, devolução automática: a conversa volta para Automação ativa (aba Automáticas) e perde o responsável. Enquanto não houver resposta automática (E5), ela só volta para a fila quando o cliente escrever de novo.
+
+Se o beat ou o worker estiverem parados, os alertas e a devolução ficam atrasados, mas nada se perde; a varredura seguinte aplica o que estiver vencido. Rode um único `beat` por ambiente. Para conferir: `docker compose logs beat worker --tail 50`.
+
+### O que a equipe vê
+
+- **Menu Conversas** (admin, gerente e atendente): caixa de entrada com abas "Aguardando atendimento" e "Em atendimento", contadores e alertas. A lista é atualizada por consulta periódica (sem websocket), de modo que uma mudança pode levar alguns segundos para aparecer.
+- **Estados:** Automação ativa, Aguardando atendimento, Em atendimento e Concluída. Hoje não há resposta automática: toda mensagem de cliente que chega a uma conversa em automação ou concluída vai para "Aguardando atendimento", com o motivo (por exemplo, mídia ou texto sem automação). Uma conversa concluída é reaberta por nova mensagem do cliente.
+- **Ações:** assumir, responder, concluir e devolver à automação. Admin e gerente também transferem para si e concluem ou devolvem a conversa de outra pessoa. Quem perde uma corrida (duas pessoas assumindo ao mesmo tempo) vê a mensagem "outra pessoa já assumiu"; nenhuma resposta é perdida.
+- **Janela de 24 h:** a resposta pelo painel só sai em até 24 h da última mensagem do cliente; fora disso o painel avisa e só permite responder depois de uma nova mensagem.
+- **Histórico:** cada mudança de estado registra quem fez e quando (assumiu, transferiu, concluiu, devolveu, devolução automática).
+- **Privacidade:** o conteúdo das mensagens não vai para logs nem para a auditoria; só o tipo do evento e os ids.

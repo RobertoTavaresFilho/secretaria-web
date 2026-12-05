@@ -6,7 +6,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from apps.whatsapp.models import Message, WebhookEvent, WhatsAppConnection
-from apps.whatsapp.services import inbound, outbound
+from apps.whatsapp.services import conversations, inbound, outbound
 
 logger = logging.getLogger(__name__)
 
@@ -81,3 +81,9 @@ def requeue_stale() -> dict:
     for message_id in message_ids:
         send_message.delay(message_id)
     return {"events": len(event_ids), "messages": len(message_ids)}
+
+
+@shared_task
+def sweep_conversations() -> dict:
+    """Inactivity alerts (30/60 min) and automatic return (2 h): runs every 60 s."""
+    return conversations.sweep_inactive()

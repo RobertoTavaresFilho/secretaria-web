@@ -4,40 +4,11 @@ import { api } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 import { useAreaActions } from "../config/useAreaActions";
 import { STATUS_LABELS } from "../whatsapp/types";
-import type { MessageKind, MessagesPage, WhatsAppConnection, WhatsAppMessage } from "../whatsapp/types";
+import { dateFormatter, KIND_LABELS, statusLabel } from "../whatsapp/labels";
+import type { MessagesPage, WhatsAppConnection, WhatsAppMessage } from "../whatsapp/types";
 
 const MAX_WELCOME = 1000;
 const MAX_ASSISTANT_NAME = 60;
-
-function dateFormatter(timeZone: string): Intl.DateTimeFormat {
-  try {
-    return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone });
-  } catch {
-    // Unknown zone in this browser: fall back to the browser's zone rather than break the page.
-    return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
-  }
-}
-
-const KIND_LABELS: Record<Exclude<MessageKind, "text">, string> = {
-  audio: "Áudio recebido",
-  image: "Imagem recebida",
-  document: "Documento recebido",
-  location: "Localização recebida",
-  sticker: "Figurinha recebida",
-  other: "Mensagem não suportada",
-};
-
-function statusLabel(message: WhatsAppMessage, connectionActive: boolean): string | null {
-  switch (message.status) {
-    case "pending": return connectionActive ? "Enviando" : "Aguardando conexão";
-    case "sent": return "Enviada";
-    case "delivered": return "Entregue";
-    case "read": return "Lida";
-    case "failed": return `Falhou: ${message.failure_reason}`;
-    case "not_sent_window": return "Não enviada (fora da janela de 24h)";
-    default: return null;
-  }
-}
 
 interface MessageItemProps {
   message: WhatsAppMessage;

@@ -12,7 +12,7 @@ export interface WhatsAppConnection {
 }
 
 export type MessageKind = "text" | "audio" | "image" | "document" | "location" | "sticker" | "other";
-export type MessageStatus = "received" | "pending" | "sent" | "delivered" | "read" | "failed" | "not_sent_window";
+export type MessageStatus = "received" | "pending" | "sent" | "delivered" | "read" | "failed" | "not_sent_window" | "cancelled";
 
 export interface WhatsAppMessage {
   id: number;
