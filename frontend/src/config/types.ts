@@ -64,8 +64,6 @@ export interface MenuItemContent {
   description: string;
   price_cents: number | null;
   position: number;
-  /** Only on the published GET. */
-  available?: boolean;
 }
 
 export interface MenuCategoryContent {

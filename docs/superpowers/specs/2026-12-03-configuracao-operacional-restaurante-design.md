@@ -34,7 +34,7 @@ O épico está pronto quando:
 - **Um mesmo dia pode ter vários períodos de funcionamento** (por exemplo, almoço e jantar). **A janela de reservas vale para a abertura de cada período**: com períodos às 12:00 e às 19:00 e janela de 30 minutos, aceitam-se reservas das 12:00 às 12:30 e das 19:00 às 19:30.
 - **Feriados no piloto:** feriados nacionais automáticos mais exceções cadastradas pelo restaurante. Estaduais e municipais (RF-HOL-001) ficam para depois, porque não há fonte confiável e gratuita para os municipais.
 - **Num feriado sem exceção cadastrada, o restaurante funciona normalmente.** O feriado só aparece marcado na tela. Para fechar ou mudar o horário, o admin cadastra uma exceção.
-- **"Acabou hoje" volta sozinho:** a indisponibilidade vale só para o dia local em que foi marcada e se desfaz à meia-noite no fuso do restaurante.
+- **Itens do cardápio não acabam** *(revisão de 2026-12-05)*: decisão do responsável do produto em 2026-12-05: itens do cardápio não acabam; o cardápio é só referência. A disponibilidade diária ("acabou hoje"), prevista na primeira versão desta spec, foi removida por completo (endpoint, modelo, campo `available` e interruptor na tela).
 - **Preço do cardápio:** cada item tem no máximo um preço. O restaurante-piloto trabalha com rodízio a preço fixo, e as bebidas têm preços próprios e distintos. Por isso o preço do item é opcional: um item sem preço aparece como incluído no rodízio. Variações de tamanho ou porção não entram; se aparecerem, viram itens separados.
 
 ## Abordagens consideradas
@@ -88,16 +88,8 @@ O épico está pronto quando:
 - Categorias ordenáveis e itens com nome, descrição opcional, categoria e preço opcional.
 - O preço é guardado em centavos inteiros (maior que zero quando informado), nunca em ponto flutuante. Um item sem preço é tratado como incluído no rodízio, tanto na tela quanto no contrato de leitura. As bebidas são o caso típico de item com preço próprio.
 - O preço fixo do rodízio continua na base de conhecimento (área 4).
-- **Identidade estável do item:** cada item tem uma chave que se mantém entre versões. Ela é necessária para a disponibilidade e para comparar versões.
-- **Disponibilidade ("acabou hoje")** é um interruptor imediato, fora do versionamento:
-  - fica guardada por chave de item e pela data local em que foi marcada;
-  - vale só para aquele dia e se desfaz à meia-noite no fuso do restaurante. Não precisa de tarefa agendada: basta a leitura comparar a data marcada com a data local atual;
-  - o admin pode desfazer antes;
-  - quem pode alterar é só o admin, como manda a matriz do §7;
-  - cada mudança grava evento de auditoria;
-  - não exige publicação.
-
-  Um item novo, publicado pela primeira vez, começa disponível.
+- **Identidade estável do item:** cada item tem uma chave que se mantém entre versões. Ela é necessária para comparar versões.
+- O cardápio é só referência do que o restaurante oferece: não há disponibilidade diária de item (ver a revisão de 2026-12-05 nas decisões).
 - Importação por PDF ou imagem, extração automática, comparação detalhada e restauração de versões ficam na Fase 3 (E8).
 
 ### Área 4: base de conhecimento
@@ -138,7 +130,7 @@ Funções de serviço no backend, sem endpoint público novo para a IA. Cada uma
 
 - horários efetivos de uma data local (semana padrão + exceções + feriados, já resolvidos) e o fuso do restaurante;
 - regras de reserva publicadas, ou a indicação de que não existem;
-- cardápio publicado com a disponibilidade atual de cada item;
+- cardápio publicado, com a indicação de item incluído no rodízio;
 - base de conhecimento publicada, por categoria.
 
 Os testes provam que um rascunho nunca aparece nessas funções.
@@ -150,7 +142,7 @@ Seguem o padrão do E1: React, rotas protegidas, estados de carregamento, vazio 
 - **Dados do restaurante:** formulário simples.
 - **Horários e feriados:** semana padrão com períodos por dia, lista de exceções e feriados do ano.
 - **Configurações de reserva:** os cinco campos.
-- **Cardápio:** categorias e itens, interruptor de disponibilidade.
+- **Cardápio:** categorias e itens.
 - **Base de conhecimento:** uma seção por categoria e a lista de perguntas frequentes.
 
 Nas quatro áreas versionadas:
@@ -171,8 +163,7 @@ Usa o `record_event` do E1, ampliando a lista de chaves permitidas nos metadados
 Eventos novos:
 - perfil alterado (só os nomes dos campos);
 - rascunho criado e descartado;
-- versão publicada (área, número anterior e novo, contagens);
-- disponibilidade de item alterada.
+- versão publicada (área, número anterior e novo, contagens).
 
 Negações de permissão continuam sendo registradas pelo mecanismo existente.
 

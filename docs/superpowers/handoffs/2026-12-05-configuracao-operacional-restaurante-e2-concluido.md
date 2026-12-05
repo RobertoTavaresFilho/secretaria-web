@@ -10,9 +10,9 @@ Este arquivo é novo e descreve o estado atual; o handoff de 2026-12-03 (pré-E2
 - Roteiro ponta a ponta (`scripts/e2e-walkthrough.sh`) estendido com a seção 7 (E2).
 - Guia de operação e ADR atualizados.
 
-## Pendência decidida pelo responsável do produto (2026-12-05)
+## Decisão do responsável do produto (2026-12-05): "acabou hoje" removido
 
-- A funcionalidade "acabou hoje" (disponibilidade diária de itens do cardápio) será **removida**: itens nunca acabam e o cardápio é só referência do que o restaurante oferece. A remoção (endpoint de disponibilidade, modelo `MenuItemUnavailability`, campo `available` e botão no frontend) ainda **não foi feita** e vai para uma rodada de correções. Não está documentada como funcionalidade.
+- A funcionalidade "acabou hoje" (disponibilidade diária de itens do cardápio) foi **removida**: itens nunca acabam e o cardápio é só referência do que o restaurante oferece. Saíram o endpoint de disponibilidade, o modelo `MenuItemUnavailability` (migration `0005` apaga a tabela), o campo `available` e o interruptor no frontend.
 
 ## Como verificar
 

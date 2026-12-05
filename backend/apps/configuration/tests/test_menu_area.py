@@ -1,10 +1,8 @@
 import uuid
-from datetime import datetime, timezone
 
 import pytest
 
-from apps.audit.models import AuditEvent
-from apps.configuration.models import MenuItem, MenuItemUnavailability
+from apps.configuration.models import MenuItem
 from apps.configuration.services.read import published_menu
 
 URL = "/api/config/menu/"
@@ -38,11 +36,6 @@ def publish(client, *categories):
     return response.json()["content"]
 
 
-def availability(client, key, available):
-    return client.post(f"{URL}items/{key}/availability/", {"available": available},
-                       format="json")
-
-
 def test_new_items_get_keys_and_keys_survive_publish(admin):
     content = publish(admin, category([item()]))
     cat_key = content["categories"][0]["key"]
@@ -72,7 +65,7 @@ def test_item_without_price_is_included_in_rodizio(admin, people):
     assert items["Sushi"]["price_cents"] is None
     assert items["Suco"]["included_in_rodizio"] is False
     assert set(items["Suco"]) == {"key", "name", "description", "price_cents",
-                                  "included_in_rodizio", "available"}
+                                  "included_in_rodizio"}
 
 
 @pytest.mark.parametrize("price", [0, -5])
@@ -119,72 +112,14 @@ def test_unknown_key_rejected(admin):
     assert "Item desconhecido" in str(response.json())
 
 
-def test_sold_out_resets_at_local_midnight(people, client_for, admin, monkeypatch):
-    content = publish(admin, category([item()]))
-    key = content["categories"][0]["items"][0]["key"]
-    restaurant = people["admin"].restaurant
-    restaurant.timezone = "America/Sao_Paulo"
-    restaurant.save()
-    # 2026-12-03T02:30Z is 23:30 of Dec 2 in Sao Paulo.
-    monkeypatch.setattr("django.utils.timezone.now",
-                        lambda: datetime(2026, 12, 3, 2, 30, tzinfo=timezone.utc))
-    assert availability(client_for(people["admin"]), key, False).status_code == 200
-
-    late = published_menu(restaurant, now=datetime(2026, 12, 3, 2, 45, tzinfo=timezone.utc))
-    after_midnight = published_menu(restaurant,
-                                    now=datetime(2026, 12, 3, 3, 5, tzinfo=timezone.utc))
-
-    assert late[0]["items"][0]["available"] is False
-    assert after_midnight[0]["items"][0]["available"] is True
-
-
-def test_availability_toggle_is_idempotent_and_reflected_in_get(people, admin):
+def test_sold_out_feature_was_removed(admin):
     content = publish(admin, category([item()]))
     key = content["categories"][0]["items"][0]["key"]
 
-    for _ in range(2):
-        response = availability(admin, key, False)
-        assert response.status_code == 200
-        assert response.json() == {"item_key": key, "available": False}
-    assert MenuItemUnavailability.objects.count() == 1
-    assert admin.get(URL).json()["published"]["categories"][0]["items"][0]["available"] is False
+    response = admin.post(f"{URL}items/{key}/availability/", {"available": False}, format="json")
 
-    assert availability(admin, key, True).json() == {"item_key": key, "available": True}
-    assert MenuItemUnavailability.objects.count() == 0
-    assert admin.get(URL).json()["published"]["categories"][0]["items"][0]["available"] is True
-
-
-def test_availability_requires_published_item_of_own_tenant(people, client_for, admin):
-    foreign = client_for(people["foreign_admin"])
-    foreign.post(DRAFT)
-    other = publish(foreign, category([item("Segredo")]))
-    foreign_key = other["categories"][0]["items"][0]["key"]
-    draft_only = put(admin, category([item("Rascunho")])).json()["content"]
-    draft_key = draft_only["categories"][0]["items"][0]["key"]
-
-    assert availability(admin, foreign_key, False).status_code == 404
-    assert availability(admin, draft_key, False).status_code == 404
-    assert MenuItemUnavailability.objects.count() == 0
-
-
-def test_availability_is_admin_only_and_audited(people, client_for, admin):
-    content = publish(admin, category([item()]))
-    key = content["categories"][0]["items"][0]["key"]
-
-    assert availability(client_for(people["manager"]), key, False).status_code == 403
-    assert not AuditEvent.objects.filter(action="menu.item_availability_changed").exists()
-
-    assert availability(admin, key, False).status_code == 200
-    event = AuditEvent.objects.get(action="menu.item_availability_changed")
-    assert event.actor == people["admin"]
-    assert event.metadata == {"item_key": key, "available": False}
-
-
-def test_availability_rejects_non_boolean_body(admin):
-    content = publish(admin, category([item()]))
-    key = content["categories"][0]["items"][0]["key"]
-
-    assert admin.post(f"{URL}items/{key}/availability/", {}, format="json").status_code == 400
+    assert response.status_code == 404
+    assert "available" not in admin.get(URL).json()["published"]["categories"][0]["items"][0]
 
 
 def test_unpublished_draft_items_not_in_published_menu(people, admin):

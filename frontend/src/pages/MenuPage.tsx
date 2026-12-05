@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { api } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 import { AreaFrame } from "../config/AreaFrame";
 import { DraftActions } from "../config/DraftActions";
@@ -19,7 +18,6 @@ export function MenuPage() {
   const area = useVersionedArea<MenuContent>("menu");
   const { draft } = area;
   const [values, setValues] = useState<MenuForm | null>(null);
-  const [soldOut, setSoldOut] = useState<Record<string, boolean>>({});
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const { busy, errors, notice, run } = useAreaActions();
 
@@ -38,13 +36,6 @@ export function MenuPage() {
     setFormErrors(invalid);
     if (!content) return;
     void run(() => area.saveDraft(content), "Não foi possível salvar o rascunho.", "Rascunho salvo.");
-  }
-
-  function toggle(key: string, unavailable: boolean) {
-    void run(async () => {
-      await api(`/api/config/menu/items/${key}/availability/`, { method: "POST", body: { available: !unavailable } });
-      setSoldOut((current) => ({ ...current, [key]: unavailable }));
-    }, "Não foi possível atualizar a disponibilidade.");
   }
 
   return (
@@ -74,14 +65,6 @@ export function MenuPage() {
                     <strong>{item.name}</strong>
                     {item.description && <span> — {item.description}</span>}
                     <p>{item.price_cents === null ? "Incluído no rodízio" : `R$ ${formatPrice(item.price_cents)}`}</p>
-                    {isAdmin && item.key && (
-                      <label>
-                        <input type="checkbox" disabled={busy}
-                          checked={soldOut[item.key] ?? item.available === false}
-                          onChange={(e) => toggle(item.key!, e.target.checked)} />
-                        Acabou hoje
-                      </label>
-                    )}
                   </li>
                 ))}
               </ul>

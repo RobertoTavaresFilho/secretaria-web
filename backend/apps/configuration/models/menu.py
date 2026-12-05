@@ -1,10 +1,8 @@
 import uuid
 
-from django.conf import settings
 from django.db import models
 
 from apps.configuration.models.base import AreaVersion, version_constraints
-from apps.tenants.querysets import TenantScopedQuerySet
 
 
 class MenuVersion(AreaVersion):
@@ -39,24 +37,4 @@ class MenuItem(models.Model):
             models.CheckConstraint(
                 condition=models.Q(price_cents__isnull=True) | models.Q(price_cents__gt=0),
                 name="menu_item_price_positive"),
-        ]
-
-
-class MenuItemUnavailability(models.Model):
-    """An item marked as sold out for one local date; it expires on its own at midnight."""
-
-    restaurant = models.ForeignKey("tenants.Restaurant", on_delete=models.CASCADE,
-                                   related_name="+")
-    item_key = models.UUIDField()
-    unavailable_on = models.DateField()
-    marked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
-                                  on_delete=models.SET_NULL, related_name="+")
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    objects = TenantScopedQuerySet.as_manager()
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=["restaurant", "item_key", "unavailable_on"],
-                                    name="menu_unavailability_unique"),
         ]

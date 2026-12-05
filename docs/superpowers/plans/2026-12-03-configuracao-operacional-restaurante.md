@@ -19,13 +19,13 @@
 
 - Somente conteúdo publicado é consumido. Um rascunho nunca aparece nas funções de leitura nem na resposta `published` da API.
 - Cada área tem no máximo um rascunho e no máximo uma versão publicada por restaurante, garantido por constraint no banco.
-- Criar, editar, descartar e publicar rascunho, ver o histórico e alterar a disponibilidade de item são exclusivos do admin. Ler o conteúdo publicado é permitido a admin e gerente. O atendente recebe 403 em tudo.
+- Criar, editar, descartar e publicar rascunho, ver o histórico são exclusivos do admin. Ler o conteúdo publicado é permitido a admin e gerente. O atendente recebe 403 em tudo.
 - O tenant vem sempre de `request.user`. Recurso de outro tenant retorna 404, e perfil sem permissão retorna 403, no padrão do E1.
 - Dinheiro em centavos inteiros (`price_cents`), opcional e maior que zero quando informado. Item sem preço significa "incluído no rodízio".
 - Horários em hora local (`HH:MM`), interpretados no fuso IANA `Restaurant.timezone`. Instantes em UTC.
 - Regras de reserva não têm valor padrão. Publicar exige os cinco valores inteiros maiores que zero.
 - Feriado nacional sem exceção cadastrada não altera o funcionamento. Exceção do restaurante prevalece sobre o feriado.
-- "Acabou hoje" vale só para a data local em que foi marcado.
+- ~~"Acabou hoje" vale só para a data local em que foi marcado.~~ **Removido em 2026-12-05** (decisão do responsável do produto: itens do cardápio não acabam; o cardápio é só referência).
 - Período de funcionamento que atravessa a meia-noite é recusado (fechamento maior que abertura). *(Decisão do plano, que a spec deixou ao builder.)*
 - Textos de interface em português do Brasil. Nenhum requisito PROPOSTO do PRD é ativado.
 
@@ -33,9 +33,9 @@
 
 - Duas publicações simultâneas da mesma área não podem gerar duas versões vigentes nem pular números. Coberto na Task 2 (`test_concurrent_publish_keeps_single_published_version`, com PostgreSQL).
 - PUT de um rascunho com conteúdo inválido (horário sobreposto, chave de item duplicada, preço zero ou negativo) não pode alterar nada do rascunho salvo. Coberto nas Tasks 3 e 4.
-- Uma chave de item de outro restaurante, ou que não está no cardápio publicado, não pode ter a disponibilidade alterada (404). Coberto na Task 4.
+- ~~Uma chave de item de outro restaurante, ou que não está no cardápio publicado, não pode ter a disponibilidade alterada (404). Coberto na Task 4.~~ **Removido em 2026-12-05** junto com o "acabou hoje".
 - Uma exceção de data em feriado deve prevalecer sobre o feriado, e o feriado sozinho não fecha o dia. Coberto na Task 3.
-- O "acabou hoje" marcado às 23:30 no horário local não pode continuar valendo depois da meia-noite local. Também não pode virar o dia pela meia-noite UTC. Coberto na Task 4.
+- ~~O "acabou hoje" marcado às 23:30 no horário local não pode continuar valendo depois da meia-noite local. Também não pode virar o dia pela meia-noite UTC. Coberto na Task 4.~~ **Removido em 2026-12-05** junto com o "acabou hoje".
 
 ---
 

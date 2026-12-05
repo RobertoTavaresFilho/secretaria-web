@@ -13,7 +13,6 @@ from apps.configuration.models.knowledge import (
 from apps.configuration.models.menu import (
     MenuCategory,
     MenuItem,
-    MenuItemUnavailability,
     MenuVersion,
 )
 from apps.configuration.models.rules import ReservationRulesVersion
@@ -28,7 +27,6 @@ __all__ = [
     "KnowledgeVersion",
     "MenuCategory",
     "MenuItem",
-    "MenuItemUnavailability",
     "MenuVersion",
     "ReservationRulesVersion",
     "WeeklyPeriod",

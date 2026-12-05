@@ -10,11 +10,11 @@ const itemKey = "22222222-2222-4222-8222-222222222222";
 const version = { number: 1, published_at: "2026-12-01T12:00:00Z", published_by: "Ana Admin" };
 const emptyChanges = { added: 0, changed: 0, removed: 0 };
 
-function menu(price: number | null, extra: Record<string, unknown> = {}) {
+function menu(price: number | null) {
   return {
     categories: [{
       key: catKey, name: "Pratos", position: 0,
-      items: [{ key: itemKey, name: "Picanha", description: "Corte nobre", price_cents: price, position: 0, ...extra }],
+      items: [{ key: itemKey, name: "Picanha", description: "Corte nobre", price_cents: price, position: 0 }],
     }],
   };
 }
@@ -64,42 +64,23 @@ describe("Cardápio", () => {
   it("shows Incluído no rodízio for an item without price", async () => {
     mockApi({
       "GET /api/auth/me/": { body: adminUser },
-      "GET /api/config/menu/": { body: { published: menu(null, { available: true }), version, has_draft: false } },
+      "GET /api/config/menu/": { body: { published: menu(null), version, has_draft: false } },
     });
     renderApp("/cardapio");
 
     expect(await screen.findByText("Incluído no rodízio")).toBeInTheDocument();
+    expect(screen.queryByText(/Acabou hoje/)).not.toBeInTheDocument();
   });
 
-  it("marks an item as sold out today without publishing", async () => {
-    const calls = mockApi({
-      "GET /api/auth/me/": { body: adminUser },
-      "GET /api/config/menu/": { body: { published: menu(1500, { available: true }), version, has_draft: false } },
-      [`POST /api/config/menu/items/${itemKey}/availability/`]: { body: { item_key: itemKey, available: false } },
-      ...csrfRoute,
-    });
-    renderApp("/cardapio");
-
-    const toggle = await screen.findByLabelText("Acabou hoje");
-    expect(toggle).not.toBeChecked();
-    await userEvent.setup().click(toggle);
-
-    expect(await screen.findByLabelText("Acabou hoje")).toBeChecked();
-    const post = calls.find((c) => c.path.endsWith("/availability/"))!;
-    expect(post.body).toEqual({ available: false });
-    expect(calls.some((c) => c.path.endsWith("/publish/"))).toBe(false);
-  });
-
-  it("gives the manager a read-only menu without the switch", async () => {
+  it("gives the manager a read-only menu", async () => {
     mockApi({
       "GET /api/auth/me/": { body: managerUser },
-      "GET /api/config/menu/": { body: { published: menu(1500, { available: true }), version, has_draft: true } },
+      "GET /api/config/menu/": { body: { published: menu(1500), version, has_draft: true } },
     });
     renderApp("/cardapio");
 
     expect(await screen.findByText("Picanha")).toBeInTheDocument();
     expect(screen.getByText("R$ 15,00")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Acabou hoje")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
   });
 

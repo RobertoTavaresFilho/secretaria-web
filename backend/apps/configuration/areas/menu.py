@@ -4,8 +4,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from apps.configuration.areas.base import Area, check_keys, register
-from apps.configuration.models import MenuCategory, MenuItem, MenuItemUnavailability, MenuVersion
-from apps.configuration.services.clock import local_today
+from apps.configuration.models import MenuCategory, MenuItem, MenuVersion
 
 MAX_PRICE_CENTS = 2_147_483_647  # PositiveIntegerField upper bound
 
@@ -61,16 +60,6 @@ class MenuArea(Area):
                 "position": item.position,
             } for item in sorted(category.items.all(), key=lambda i: (i.position, i.id))],
         } for category in categories]}
-
-    def serialize_published(self, version, now=None) -> dict:
-        content = self.serialize(version)
-        sold_out = {str(key) for key in MenuItemUnavailability.objects.filter(
-            restaurant_id=version.restaurant_id,
-            unavailable_on=local_today(version.restaurant, now)).values_list("item_key", flat=True)}
-        for category in content["categories"]:
-            for item in category["items"]:
-                item["available"] = item["key"] not in sold_out
-        return content
 
     @transaction.atomic
     def write(self, version, content: dict) -> None:
