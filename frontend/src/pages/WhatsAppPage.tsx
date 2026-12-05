@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
@@ -7,6 +7,16 @@ import { STATUS_LABELS } from "../whatsapp/types";
 import type { MessageKind, MessagesPage, WhatsAppConnection, WhatsAppMessage } from "../whatsapp/types";
 
 const MAX_WELCOME = 1000;
+const MAX_ASSISTANT_NAME = 60;
+
+function dateFormatter(timeZone: string): Intl.DateTimeFormat {
+  try {
+    return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone });
+  } catch {
+    // Unknown zone in this browser: fall back to the browser's zone rather than break the page.
+    return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  }
+}
 
 const KIND_LABELS: Record<Exclude<MessageKind, "text">, string> = {
   audio: "Áudio recebido",
@@ -17,9 +27,9 @@ const KIND_LABELS: Record<Exclude<MessageKind, "text">, string> = {
   other: "Mensagem não suportada",
 };
 
-function statusLabel(message: WhatsAppMessage): string | null {
+function statusLabel(message: WhatsAppMessage, connectionActive: boolean): string | null {
   switch (message.status) {
-    case "pending": return "Enviando";
+    case "pending": return connectionActive ? "Enviando" : "Aguardando conexão";
     case "sent": return "Enviada";
     case "delivered": return "Entregue";
     case "read": return "Lida";
@@ -29,13 +39,19 @@ function statusLabel(message: WhatsAppMessage): string | null {
   }
 }
 
-function MessageItem({ message }: { message: WhatsAppMessage }) {
+interface MessageItemProps {
+  message: WhatsAppMessage;
+  formatter: Intl.DateTimeFormat;
+  connectionActive: boolean;
+}
+
+function MessageItem({ message, formatter, connectionActive }: MessageItemProps) {
   const inbound = message.direction === "inbound";
   const body = message.kind === "text" ? message.text : KIND_LABELS[message.kind];
-  const delivery = inbound ? null : statusLabel(message);
+  const delivery = inbound ? null : statusLabel(message, connectionActive);
   return (
     <li>
-      <span className="muted">{new Date(message.created_at).toLocaleString("pt-BR")}</span>{" "}
+      <span className="muted">{formatter.format(new Date(message.created_at))}</span>{" "}
       <span>{message.contact}</span>{" "}
       <span aria-label={inbound ? "Recebida" : "Enviada"}>{inbound ? "←" : "→"}</span>{" "}
       <span>{body}</span>
@@ -45,12 +61,13 @@ function MessageItem({ message }: { message: WhatsAppMessage }) {
   );
 }
 
-function Messages() {
+function Messages({ timeZone, connectionActive }: { timeZone: string; connectionActive: boolean }) {
   const [items, setItems] = useState<WhatsAppMessage[]>([]);
   const [next, setNext] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const { busy, errors, run } = useAreaActions();
+  const formatter = useMemo(() => dateFormatter(timeZone), [timeZone]);
 
   const load = useCallback(async (page: number) => {
     const data = await api<MessagesPage>(`/api/whatsapp/messages/?page=${page}`);
@@ -81,7 +98,10 @@ function Messages() {
       {loaded && items.length === 0 && <p className="muted">Nenhuma mensagem ainda.</p>}
       {items.length > 0 && (
         <ul aria-label="Últimas mensagens" className="wa-messages">
-          {items.map((message) => <MessageItem key={message.id} message={message} />)}
+          {items.map((message) => (
+            <MessageItem key={message.id} message={message} formatter={formatter}
+              connectionActive={connectionActive} />
+          ))}
         </ul>
       )}
       {errors.map((error) => <p key={error} role="alert" className="error">{error}</p>)}
@@ -176,7 +196,7 @@ export function WhatsAppPage() {
         )}
         <div>
           <label htmlFor="wa-name">Nome da atendente</label>
-          <input id="wa-name" value={name} maxLength={100} disabled={!isAdmin || !connected}
+          <input id="wa-name" value={name} maxLength={MAX_ASSISTANT_NAME} disabled={!isAdmin || !connected}
             onChange={(e) => setName(e.target.value)} />
         </div>
         <div>
@@ -205,7 +225,7 @@ export function WhatsAppPage() {
       {notice && <p role="status" className="notice">{notice}</p>}
       {errors.map((error) => <p key={error} role="alert" className="error">{error}</p>)}
 
-      <Messages />
+      <Messages timeZone={connection.timezone} connectionActive={connection.status === "active"} />
     </section>
   );
 }

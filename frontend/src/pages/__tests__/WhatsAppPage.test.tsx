@@ -12,6 +12,7 @@ const connection = {
   assistant_name: "Bia",
   welcome_message: "Olá!",
   welcome_configured: true,
+  timezone: "America/Sao_Paulo",
 };
 
 const noMessages = { body: { results: [], next_page: null } };
@@ -155,11 +156,54 @@ describe("Tela WhatsApp", () => {
     expect(within(list).getByText("Enviada")).toBeInTheDocument();
     expect(within(list).getByText("Lida")).toBeInTheDocument();
     expect(within(list).getAllByText("5511988887777").length).toBeGreaterThan(0);
-    expect(within(list).getAllByText(new Date("2026-12-05T15:30:00Z").toLocaleString("pt-BR")).length).toBeGreaterThan(0);
+    expect(within(list).getAllByText("05/12/2026, 12:30").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: "Carregar mais" }));
     expect(await within(list).findByText("Documento recebido")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Carregar mais" })).not.toBeInTheDocument();
+  });
+
+  it("shows message times in the restaurant time zone, not the browser's", async () => {
+    const at = "2026-12-05T15:30:00Z";
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/": { body: { ...connection, timezone: "America/Manaus" } },
+      "GET /api/whatsapp/messages/": {
+        body: {
+          results: [{ id: 1, direction: "inbound", kind: "text", text: "Oi", is_welcome: false, contact: "Maria", created_at: at, status: "received", failure_reason: "" }],
+          next_page: null,
+        },
+      },
+    });
+    renderApp("/whatsapp");
+
+    const list = await screen.findByRole("list", { name: "Últimas mensagens" });
+    expect(within(list).getByText("05/12/2026, 11:30")).toBeInTheDocument();
+    expect(within(list).queryByText("05/12/2026, 12:30")).not.toBeInTheDocument();
+  });
+
+  it("pending outbound shows Aguardando conexão while the connection is not active", async () => {
+    const pending = { id: 7, direction: "outbound", kind: "text", text: "Indo", is_welcome: false, contact: "Maria", created_at: "2026-12-05T15:30:00Z", status: "pending", failure_reason: "" };
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/": { body: { ...connection, status: "failed", failure_reason: "Token expirado" } },
+      "GET /api/whatsapp/messages/": { body: { results: [pending], next_page: null } },
+    });
+    renderApp("/whatsapp");
+
+    const list = await screen.findByRole("list", { name: "Últimas mensagens" });
+    expect(within(list).getByText("Aguardando conexão")).toBeInTheDocument();
+    expect(within(list).queryByText("Enviando")).not.toBeInTheDocument();
+  });
+
+  it("assistant name input is limited to 60 characters like the API", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/": { body: connection },
+      "GET /api/whatsapp/messages/": noMessages,
+    });
+    renderApp("/whatsapp");
+    expect(await screen.findByLabelText("Nome da atendente")).toHaveAttribute("maxLength", "60");
   });
 
   it("attendant is blocked from /whatsapp", async () => {

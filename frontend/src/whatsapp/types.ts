@@ -7,6 +7,8 @@ export interface WhatsAppConnection {
   assistant_name: string;
   welcome_message: string;
   welcome_configured: boolean;
+  /** IANA zone of the restaurant: instants are shown in it, not in the browser's zone. */
+  timezone: string;
 }
 
 export type MessageKind = "text" | "audio" | "image" | "document" | "location" | "sticker" | "other";

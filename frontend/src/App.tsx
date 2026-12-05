@@ -85,7 +85,7 @@ export function AppRoutes() {
             element={<ProtectedRoute role={["admin", "manager"]}><KnowledgePage /></ProtectedRoute>} />
           <Route path="/whatsapp"
             element={<ProtectedRoute role={["admin", "manager"]}><WhatsAppPage /></ProtectedRoute>} />
-          <Route path="*"element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </>
