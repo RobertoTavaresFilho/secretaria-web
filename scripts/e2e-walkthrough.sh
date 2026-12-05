@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# E0/E1/E2/E3/E4 end-to-end walkthrough against the running Docker Compose stack,
+# E0/E1/E2/E3/E4/E5 end-to-end walkthrough against the running Docker Compose stack,
 # going through the Vite proxy exactly as the browser would.
 set -u
 BASE=http://localhost:5173
@@ -197,6 +197,45 @@ check "customer writes again" 200 "$(inbound "wamid.e4b-$RUN" "Mais uma duvida")
 wait_for "closed conversation returns to waiting_human" yes panel_has adminA "/api/whatsapp/conversations/?status=waiting_human" "\"contact\":\"$E4_NAME\""
 check "beta admin gets 404 on alfa conversation" 404 "$(call adminB GET /api/whatsapp/conversations/$CID/)"
 check "beta conversation list has no alfa contact" 0 "$(call adminB GET /api/whatsapp/conversations/ > /dev/null; grep -c "$E4_NAME" "$WORK/last")"
+
+echo "== 10. Respostas automáticas da IA (E5, modo falso)"
+E5_TEXT_NAME="Cliente E5 texto $RUN"; E5_TEXT_WA=5511977$((RUN % 1000000))
+E5_HAND_NAME="Cliente E5 atendente $RUN"; E5_HAND_WA=5511966$((RUN % 1000000))
+E5_AUDIO_NAME="Cliente E5 audio $RUN"; E5_AUDIO_WA=5511955$((RUN % 1000000))
+e5_inbound() { # wa_id name wamid message-json-fragment -> status
+  webhook "$(printf '{"object":"whatsapp_business_account","entry":[{"id":"waba2-%s","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"display_phone_number":"551130000000","phone_number_id":"pnid2-%s"},"contacts":[{"wa_id":"%s","profile":{"name":"%s"}}],"messages":[{"id":"%s","from":"%s","timestamp":"%s",%s}]}}]}]}' "$RUN" "$RUN" "$1" "$2" "$3" "$1" "$(date +%s)" "$4")"
+}
+e5_conv_id() { # name status -> conversation id
+  call adminA GET "/api/whatsapp/conversations/?status=$2" > /dev/null
+  grep -o "\"id\":[0-9]*,\"status\":\"$2\",\"contact\":\"$1\"" "$WORK/last" | head -1 | grep -o '"id":[0-9]*' | cut -d: -f2
+}
+AUTO_TEXT='"text":"Resposta autom.+tica de teste\."'
+check "manager cannot enable the assistant" 403 "$(call mgr3 PATCH /api/whatsapp/settings/ '{"assistant_enabled":true}')"
+check "admin enables the assistant" 200 "$(call adminA PATCH /api/whatsapp/settings/ '{"assistant_enabled":true}')"
+check "assistant_enabled saved" yes "$(panel_has adminA /api/whatsapp/ '"assistant_enabled":true')"
+
+check "customer text accepted" 200 "$(e5_inbound "$E5_TEXT_WA" "$E5_TEXT_NAME" "wamid.e5a-$RUN" '"type":"text","text":{"body":"Qual o horario de voces?"}')"
+wait_for "automatic answer listed" yes panel_has adminA /api/whatsapp/messages/ "$AUTO_TEXT[^}]*\"status\":\"(pending|sent)\""
+wait_for "automatic answer reaches the customer" yes panel_has adminA /api/whatsapp/messages/ "$AUTO_TEXT[^}]*\"status\":\"sent\""
+E5_TEXT_CID=$(e5_conv_id "$E5_TEXT_NAME" automation)
+check "text conversation stays in automation" yes "$([ -n "$E5_TEXT_CID" ] && echo yes || echo no)"
+
+check "customer asks for an attendant" 200 "$(e5_inbound "$E5_HAND_WA" "$E5_HAND_NAME" "wamid.e5b-$RUN" '"type":"text","text":{"body":"Quero um atendente, por favor"}')"
+wait_for "conversation waits for a human" yes panel_has adminA "/api/whatsapp/conversations/?status=waiting_human" "\"contact\":\"$E5_HAND_NAME\""
+E5_CID=$(e5_conv_id "$E5_HAND_NAME" waiting_human)
+check "handoff conversation id found" yes "$([ -n "$E5_CID" ] && echo yes || echo no)"
+check "handoff reason is shown" yes "$(panel_has adminA /api/whatsapp/conversations/$E5_CID/ '"handoff_reason":"Cliente pediu atendente"')"
+wait_for "handoff notice sent to the customer" yes panel_has adminA /api/whatsapp/conversations/$E5_CID/ '"text":"[^"]*Vou chamar um funcion[^"]*"[^}]*"status":"sent"'
+
+check "customer sends an audio" 200 "$(e5_inbound "$E5_AUDIO_WA" "$E5_AUDIO_NAME" "wamid.e5c-$RUN" '"type":"audio","audio":{"id":"media-'"$RUN"'","mime_type":"audio/ogg; codecs=opus","voice":true}')"
+wait_for "audio transcript stored" yes panel_has adminA /api/whatsapp/messages/ '"kind":"audio"[^}]*"transcript":"Transcri.+o de teste\."'
+E5_AUDIO_CID=$(e5_conv_id "$E5_AUDIO_NAME" automation)
+check "audio conversation id found" yes "$([ -n "$E5_AUDIO_CID" ] && echo yes || echo no)"
+wait_for "audio answered automatically" yes panel_has adminA /api/whatsapp/conversations/$E5_AUDIO_CID/ "$AUTO_TEXT"
+
+check "beta messages still empty" yes "$(call adminB GET /api/whatsapp/messages/ > /dev/null; grep -q '"results":\[\]' "$WORK/last" && echo yes || echo no)"
+check "beta conversation list has no E5 contact" 0 "$(call adminB GET /api/whatsapp/conversations/ > /dev/null; grep -c "Cliente E5" "$WORK/last")"
+check "beta gets 404 on alfa E5 conversation" 404 "$(call adminB GET /api/whatsapp/conversations/$E5_CID/)"
 
 rm -rf "$WORK"
 echo "== RESULT: $FAILS failure(s)"
