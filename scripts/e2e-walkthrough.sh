@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# E0/E1/E2 end-to-end walkthrough against the running Docker Compose stack,
+# E0/E1/E2/E3 end-to-end walkthrough against the running Docker Compose stack,
 # going through the Vite proxy exactly as the browser would.
 set -u
 BASE=http://localhost:5173
@@ -24,6 +24,20 @@ call() { # jar method path [json] -> prints status, body in $WORK/last
 }
 last_link() { # pattern -> newest matching link from console e-mails
   docker compose logs backend --no-log-prefix 2>/dev/null | grep -o "$1[^ ]*" | tail -1
+}
+
+wait_for() { # name expected command... -> polls up to ~20 s until the command prints the expected value
+  local name=$1 expected=$2 actual=; shift 2
+  for _ in $(seq 1 20); do actual=$("$@"); [ "$actual" = "$expected" ] && break; sleep 1; done
+  check "$name" "$expected" "$actual"
+}
+panel_has() { # jar path pattern -> yes/no
+  call "$1" GET "$2" > /dev/null; grep -Eq "$3" "$WORK/last" && echo yes || echo no
+}
+sign() { printf '%s' "$1" | openssl dgst -sha256 -hmac "dev-app-secret" | awk '{print $NF}'; }
+webhook() { # body [signature-hex] -> status (calls the backend directly, as Meta would)
+  local sig=${2:-$(sign "$1")}
+  curl -s -o /dev/null -w "%{http_code}" -X POST "http://localhost:8000/api/whatsapp/webhook/"     -H "Content-Type: application/json" -H "X-Hub-Signature-256: sha256=$sig" -d "$1"
 }
 
 PW=Walkthrough-pass-123
@@ -121,6 +135,38 @@ check "manager cannot create draft" 403 "$(call mgr3 POST /api/config/menu/draft
 check "beta reads menu" 200 "$(call adminB GET /api/config/menu/)"
 check "beta menu published is null" yes "$(grep -q '"published":null' "$WORK/last" && echo yes || echo no)"
 check "beta status: reservations disabled" yes "$(call adminB GET /api/config/status/ >/dev/null; grep -q '"reservations_enabled":false' "$WORK/last" && echo yes || echo no)"
+
+echo "== 8. WhatsApp (E3): conexão, webhook assinado, boas-vindas e isolamento"
+PNID="pnid-$RUN"; WAMID="wamid.e2e-$RUN"; WA_FROM=5511999$((RUN % 1000000))
+check "alfa whatsapp: not_connected at start" yes "$(panel_has adminA /api/whatsapp/ '"status":"not_connected"')"
+docker compose exec -T -e WHATSAPP_ACCESS_TOKEN=fake backend python manage.py connect_whatsapp   --restaurant "alfa-$RUN" --phone-number-id "$PNID" --waba-id "waba-$RUN" --display-phone "+55 11 3000-0000" > /dev/null 2>&1
+check "connect_whatsapp alfa" 0 $?
+check "alfa whatsapp: connecting" yes "$(panel_has adminA /api/whatsapp/ '"status":"connecting"')"
+check "admin sets welcome message" 200 "$(call adminA PATCH /api/whatsapp/settings/ '{"assistant_name":"Sofia","welcome_message":"Ol00e1! Sou a assistente do restaurante."}')"
+check "welcome message saved" yes "$(grep -q 'Sou a assistente' "$WORK/last" && echo yes || echo no)"
+BODY=$(printf '{"object":"whatsapp_business_account","entry":[{"id":"waba-%s","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"display_phone_number":"551130000000","phone_number_id":"%s"},"contacts":[{"wa_id":"%s","profile":{"name":"Cliente E2E"}}],"messages":[{"id":"%s","from":"%s","timestamp":"%s","type":"text","text":{"body":"Oi, quero reservar"}}]}}]}]}' "$RUN" "$PNID" "$WA_FROM" "$WAMID" "$WA_FROM" "$(date +%s)")
+check "signed webhook accepted" 200 "$(webhook "$BODY")"
+wait_for "alfa whatsapp becomes active" yes panel_has adminA /api/whatsapp/ '"status":"active"'
+wait_for "inbound message listed" yes panel_has adminA /api/whatsapp/messages/ '"direction":"inbound"[^}]*"text":"Oi, quero reservar"'
+wait_for "welcome listed as sent" yes panel_has adminA /api/whatsapp/messages/ '"is_welcome":true[^}]*"status":"sent"'
+count_msgs() { call adminA GET /api/whatsapp/messages/ > /dev/null; grep -o '"direction"' "$WORK/last" | wc -l | tr -d ' '; }
+check "two messages after first delivery (inbound + welcome)" 2 "$(count_msgs)"
+check "same webhook delivered again" 200 "$(webhook "$BODY")"
+sleep 3
+check "redelivery does not add messages" 2 "$(count_msgs)"
+check "wrong signature rejected" 403 "$(webhook "$BODY" 0000000000000000000000000000000000000000000000000000000000000000)"
+check "unsigned webhook rejected" 403 "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:8000/api/whatsapp/webhook/ -H "Content-Type: application/json" -d "$BODY")"
+check "verify challenge" yes "$(curl -s "http://localhost:8000/api/whatsapp/webhook/?hub.mode=subscribe&hub.verify_token=dev-verify-token&hub.challenge=abc123" | grep -qx abc123 && echo yes || echo no)"
+check "verify challenge wrong token" 403 "$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:8000/api/whatsapp/webhook/?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=abc123")"
+check "no raw phone in messages API" 0 "$(call adminA GET /api/whatsapp/messages/ > /dev/null; grep -c "$WA_FROM" "$WORK/last")"
+check "manager reads whatsapp" 200 "$(call mgr3 GET /api/whatsapp/)"
+check "manager cannot edit whatsapp settings" 403 "$(call mgr3 PATCH /api/whatsapp/settings/ '{"assistant_name":"X"}')"
+check "manager cannot disconnect" 403 "$(call mgr3 POST /api/whatsapp/disconnect/)"
+check "beta whatsapp: not_connected" yes "$(panel_has adminB /api/whatsapp/ '"status":"not_connected"')"
+check "beta messages empty" yes "$(call adminB GET /api/whatsapp/messages/ > /dev/null; grep -q '"results":\[\]' "$WORK/last" && echo yes || echo no)"
+check "admin alfa disconnects" 200 "$(call adminA POST /api/whatsapp/disconnect/)"
+check "alfa whatsapp: disconnected, history kept" yes "$(panel_has adminA /api/whatsapp/ '"status":"disconnected"')"
+check "history kept after disconnect" 2 "$(count_msgs)"
 
 rm -rf "$WORK"
 echo "== RESULT: $FAILS failure(s)"
