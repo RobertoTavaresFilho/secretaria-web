@@ -39,6 +39,9 @@ class GraphClient:
         self.phone_number_id = phone_number_id
         self._http = http or httpx.Client(timeout=TIMEOUT_SECONDS)
 
+    def close(self) -> None:
+        self._http.close()
+
     def _url(self, path: str) -> str:
         base = settings.WHATSAPP_GRAPH_BASE.rstrip("/")
         return f"{base}/{settings.WHATSAPP_GRAPH_VERSION}/{path}"
@@ -87,6 +90,9 @@ class FakeGraphClient:
 
     def __init__(self, token: str, phone_number_id: str, **kwargs):
         self.phone_number_id = phone_number_id
+
+    def close(self) -> None:
+        pass
 
     def get_phone_number(self) -> dict:
         return {"id": self.phone_number_id}
