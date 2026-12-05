@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from apps.configuration.areas.base import Area, register
 from apps.configuration.models import ReservationRulesVersion
+from apps.configuration.services.read import shortest_published_period_minutes
 
 # Field -> label used in "Preencha <rótulo>." (order is the order of the form).
 LABELS = {
@@ -41,11 +42,16 @@ class ReservationRulesArea(Area):
             setattr(version, field, content.get(field))
         version.save(update_fields=FIELDS)
 
-    def copy(self, source, target) -> None:
-        self.write(target, self.serialize(source))
-
     def flatten(self, content: dict) -> dict[str, object]:
         return {field: content[field] for field in FIELDS if content.get(field) is not None}
+
+    def warnings(self, version) -> list[str]:
+        window = version.booking_window_minutes
+        shortest = shortest_published_period_minutes(version.restaurant)
+        if window and shortest is not None and window > shortest:
+            return [f"A janela após a abertura ({window} min) é maior que o período de "
+                    f"funcionamento mais curto ({shortest} min)."]
+        return []
 
     def publish_errors(self, version) -> list[str]:
         return [f"Preencha {label}." for field, label in LABELS.items()

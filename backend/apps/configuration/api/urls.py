@@ -19,7 +19,9 @@ register_converter(AreaConverter, "area")
 
 # Area-specific routes (e.g. hours/holidays/, menu/items/<uuid>/availability/, status/) go in
 # this list, which is matched before the generic <area:area>/ patterns below.
-specific_urlpatterns = []
+specific_urlpatterns = [
+    path("hours/holidays/", views.holidays_view, name="config-hours-holidays"),
+]
 
 area_urlpatterns = [
     path("<area:area>/", views.area_view, name="config-area"),

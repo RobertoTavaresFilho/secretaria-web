@@ -5,6 +5,8 @@ from rest_framework.response import Response
 
 from apps.configuration.areas.base import get_area
 from apps.configuration.services import versioning
+from apps.configuration.services.clock import local_today
+from apps.configuration.services.read import national_holidays
 from apps.tenants.permissions import CanManageRestaurantSettings, CanViewConfiguration
 
 NO_DRAFT = {"detail": "Não há rascunho para esta área."}
@@ -42,6 +44,19 @@ def area_view(request, area):
         "version": _version_info(published) if published is not None else None,
         "has_draft": versioning.get_draft(area, restaurant) is not None,
     })
+
+
+@api_view(["GET"])
+@permission_classes([CanViewConfiguration])
+def holidays_view(request):
+    try:
+        year = int(request.query_params.get("year", ""))
+        if not 1900 <= year <= 2200:
+            raise ValueError
+    except ValueError:
+        year = local_today(request.user.restaurant).year
+    return Response([{"date": day.isoformat(), "name": name}
+                     for day, name in sorted(national_holidays(year).items())])
 
 
 @api_view(["GET", "POST", "PUT", "DELETE"])

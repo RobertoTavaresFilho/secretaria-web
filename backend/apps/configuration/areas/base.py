@@ -32,7 +32,7 @@ class Area:
         raise NotImplementedError
 
     def copy(self, source, target) -> None:
-        raise NotImplementedError
+        self.write(target, self.serialize(source))
 
     def flatten(self, content: dict) -> dict[str, object]:
         """Map serialized content to comparable {key: value} pairs used by diff()."""

@@ -3,8 +3,8 @@ from rest_framework.test import APIClient
 
 from apps.audit.models import AuditEvent
 
-# Tasks 3-5 add "hours", "menu" and "knowledge" as their areas are implemented.
-AREAS = ["reservation-rules"]
+# Tasks 4-5 add "menu" and "knowledge" as their areas are implemented.
+AREAS = ["reservation-rules", "hours"]
 
 CONTENT = {
     "reservation-rules": {
@@ -13,6 +13,10 @@ CONTENT = {
         "slot_interval_minutes": 30,
         "booking_window_minutes": 120,
         "late_tolerance_minutes": 15,
+    },
+    "hours": {
+        "weekly": [{"weekday": 0, "opens_at": "12:00", "closes_at": "15:00"}],
+        "exceptions": [],
     },
 }
 

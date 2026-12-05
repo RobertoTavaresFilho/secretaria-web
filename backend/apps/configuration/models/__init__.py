@@ -1,4 +1,18 @@
 from apps.configuration.models.base import AreaVersion, version_constraints
+from apps.configuration.models.hours import (
+    DateException,
+    ExceptionPeriod,
+    HoursVersion,
+    WeeklyPeriod,
+)
 from apps.configuration.models.rules import ReservationRulesVersion
 
-__all__ = ["AreaVersion", "ReservationRulesVersion", "version_constraints"]
+__all__ = [
+    "AreaVersion",
+    "DateException",
+    "ExceptionPeriod",
+    "HoursVersion",
+    "ReservationRulesVersion",
+    "WeeklyPeriod",
+    "version_constraints",
+]
