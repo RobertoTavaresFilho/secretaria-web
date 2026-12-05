@@ -12,3 +12,7 @@ if not __import__("os").environ.get("DB_HOST"):
 
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = False
+
+# The environment (Compose enables the fake assistant) must not leak into tests.
+ASSISTANT_FAKE = False
+ANTHROPIC_API_KEY = ""
