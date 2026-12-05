@@ -82,3 +82,9 @@ def published_menu(restaurant, now=None) -> list[dict] | None:
             item["included_in_rodizio"] = item["price_cents"] is None
             del item["position"]
     return categories
+
+
+def published_knowledge(restaurant) -> dict | None:
+    area = get_area("knowledge")
+    version = versioning.published_version(area, restaurant)
+    return area.serialize_published(version) if version is not None else None

@@ -1,6 +1,6 @@
 from django.urls import path, register_converter
 
-from apps.configuration.api import menu_availability, views
+from apps.configuration.api import menu_availability, status, views
 
 
 class AreaConverter:
@@ -20,6 +20,7 @@ register_converter(AreaConverter, "area")
 # Area-specific routes (e.g. hours/holidays/, menu/items/<uuid>/availability/, status/) go in
 # this list, which is matched before the generic <area:area>/ patterns below.
 specific_urlpatterns = [
+    path("status/", status.status_view, name="config-status"),
     path("hours/holidays/", views.holidays_view, name="config-hours-holidays"),
     path("menu/items/<uuid:item_key>/availability/", menu_availability.availability_view,
          name="config-menu-availability"),

@@ -8,4 +8,4 @@ class ConfigurationConfig(AppConfig):
 
     def ready(self):
         # Each area registers itself in AREAS when its module is imported.
-        from apps.configuration.areas import hours, menu, rules  # noqa: F401
+        from apps.configuration.areas import hours, knowledge, menu, rules  # noqa: F401

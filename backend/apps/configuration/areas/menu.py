@@ -3,12 +3,11 @@ import uuid
 from django.db import transaction
 from rest_framework import serializers
 
-from apps.configuration.areas.base import Area, register
+from apps.configuration.areas.base import Area, check_keys, register
 from apps.configuration.models import MenuCategory, MenuItem, MenuItemUnavailability, MenuVersion
 from apps.configuration.services.clock import local_today
 
 MAX_PRICE_CENTS = 2_147_483_647  # PositiveIntegerField upper bound
-UNKNOWN_KEY = "Item desconhecido."
 
 
 class MenuItemSerializer(serializers.Serializer):
@@ -27,14 +26,6 @@ class MenuCategorySerializer(serializers.Serializer):
     items = MenuItemSerializer(many=True, default=list)
 
 
-def _check_keys(keys: list, known: set, label: str) -> None:
-    keys = [key for key in keys if key is not None]
-    if len(keys) != len(set(keys)):
-        raise serializers.ValidationError(f"Há {label} repetidos.")
-    if not set(keys) <= known:
-        raise serializers.ValidationError(UNKNOWN_KEY)
-
-
 class MenuSerializer(serializers.Serializer):
     categories = MenuCategorySerializer(many=True, default=list)
 
@@ -46,8 +37,8 @@ class MenuSerializer(serializers.Serializer):
                                .values_list("key", flat=True))
         known_items = set(MenuItem.objects.filter(version__restaurant=restaurant)
                           .values_list("key", flat=True))
-        _check_keys([c["key"] for c in categories], known_categories, "categorias")
-        _check_keys([i["key"] for c in categories for i in c["items"]], known_items, "itens")
+        check_keys([c["key"] for c in categories], known_categories, "categorias")
+        check_keys([i["key"] for c in categories for i in c["items"]], known_items, "itens")
         return categories
 
 

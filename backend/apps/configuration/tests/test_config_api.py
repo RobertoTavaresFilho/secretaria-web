@@ -3,8 +3,7 @@ from rest_framework.test import APIClient
 
 from apps.audit.models import AuditEvent
 
-# Task 5 adds "knowledge" when its area is implemented.
-AREAS = ["reservation-rules", "hours", "menu"]
+AREAS = ["reservation-rules", "hours", "menu", "knowledge"]
 
 CONTENT = {
     "reservation-rules": {
@@ -20,6 +19,9 @@ CONTENT = {
     },
     "menu": {"categories": [{"key": None, "name": "Bebidas", "position": 0, "items": [
         {"key": None, "name": "Suco", "description": "", "price_cents": 900, "position": 0}]}]},
+    "knowledge": {"sections": {"location": "Centro"},
+                  "faqs": [{"key": None, "question": "Aceita cartão?", "answer": "Sim.",
+                            "position": 0}]},
 }
 
 

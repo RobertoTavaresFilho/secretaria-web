@@ -5,6 +5,11 @@ from apps.configuration.models.hours import (
     HoursVersion,
     WeeklyPeriod,
 )
+from apps.configuration.models.knowledge import (
+    FaqEntry,
+    KnowledgeSection,
+    KnowledgeVersion,
+)
 from apps.configuration.models.menu import (
     MenuCategory,
     MenuItem,
@@ -17,7 +22,10 @@ __all__ = [
     "AreaVersion",
     "DateException",
     "ExceptionPeriod",
+    "FaqEntry",
     "HoursVersion",
+    "KnowledgeSection",
+    "KnowledgeVersion",
     "MenuCategory",
     "MenuItem",
     "MenuItemUnavailability",
