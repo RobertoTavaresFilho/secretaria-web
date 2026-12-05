@@ -130,3 +130,24 @@ def test_events_saved_for_disconnected_connection(client, signed_post, connectio
     assert event.status == "received"
     assert event.restaurant == connection.restaurant
     assert len(scheduled) == 1
+
+
+@pytest.mark.django_db
+def test_broker_down_still_returns_200_and_keeps_event(client, signed_post, connection,
+                                                       monkeypatch):
+    def boom(event_id):
+        raise ConnectionError("broker down")
+
+    monkeypatch.setattr(tasks.process_webhook_event, "delay", boom)
+    response = signed_post(cloud_payload("PNID1", messages=[text_message("wamid.Q")]))
+    assert response.status_code == 200
+    assert WebhookEvent.objects.get(event_key="msg:wamid.Q").status == "received"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("pnid", [None, "", 123, "9" * 65])
+def test_invalid_phone_number_id_is_skipped_not_500(client, signed_post, connection, pnid):
+    response = signed_post(cloud_payload(pnid, messages=[text_message("wamid.P")]))
+    assert response.status_code == 200
+    assert response.json() == {"received": 0}
+    assert WebhookEvent.objects.count() == 0

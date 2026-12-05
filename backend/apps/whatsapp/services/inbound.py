@@ -1,6 +1,7 @@
 """Inbound WhatsApp Cloud API payload handling."""
 
 MAX_EVENT_KEY_LENGTH = 255
+MAX_PHONE_NUMBER_ID_LENGTH = 64
 
 
 def _dicts(items):
@@ -16,8 +17,11 @@ def split_payload(payload: dict) -> list[dict]:
             if not isinstance(value, dict):
                 continue
             metadata = value.get("metadata")
-            phone_number_id = str(metadata.get("phone_number_id") or "") if isinstance(
-                metadata, dict) else ""
+            phone_number_id = (metadata.get("phone_number_id")
+                               if isinstance(metadata, dict) else None)
+            if (not isinstance(phone_number_id, str) or not phone_number_id
+                    or len(phone_number_id) > MAX_PHONE_NUMBER_ID_LENGTH):
+                continue
             contacts = _dicts(value.get("contacts"))
             for message in _dicts(value.get("messages")):
                 wamid = message.get("id")

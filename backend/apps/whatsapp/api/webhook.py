@@ -57,6 +57,15 @@ def _signature_ok(body: bytes, header: str) -> bool:
     return hmac.compare_digest(header.encode(), f"sha256={digest}".encode())
 
 
+def _dispatch(event_id):
+    # The row is already committed. If the broker is down we still answer 200; the event stays
+    # "received" and Task 5's requeue_stale reschedules it, so it is not lost.
+    try:
+        process_webhook_event.delay(event_id)
+    except Exception:
+        logger.warning("Could not schedule webhook event id=%s", event_id, exc_info=True)
+
+
 def _store(items):
     created_ids = []
     restaurants = {}
@@ -82,7 +91,7 @@ def _store(items):
             elif created:
                 created_ids.append(event.id)
         for event_id in created_ids:
-            transaction.on_commit(lambda event_id=event_id: process_webhook_event.delay(event_id))
+            transaction.on_commit(lambda event_id=event_id: _dispatch(event_id))
 
 
 @api_view(["GET", "POST"])
