@@ -242,3 +242,56 @@ def test_send_is_idempotent_for_already_sent_message(setup, graph_stub):
     msg.refresh_from_db()
     assert msg.status == "sent"
     assert len(graph_stub.calls) == 1
+
+
+def _broker_down(monkeypatch):
+    def boom(message_id):
+        raise ConnectionError("amqp://user:pass@broker down")
+
+    monkeypatch.setattr(send_message, "delay", boom)
+
+
+def test_queue_text_broker_down_keeps_pending_and_does_not_raise(
+        setup, graph_stub, monkeypatch, caplog, django_capture_on_commit_callbacks):
+    _, _, conv = setup
+    _broker_down(monkeypatch)
+    with django_capture_on_commit_callbacks(execute=True):
+        msg = outbound.queue_text(conv, "segredo do cliente")
+    msg.refresh_from_db()
+    assert msg.status == "pending"
+    assert f"id={msg.id}" in caplog.text
+    assert "ConnectionError" in caplog.text
+    assert "amqp://" not in caplog.text
+    assert "segredo" not in caplog.text
+
+
+def test_flush_pending_broker_down_does_not_raise(tenants, graph_stub, monkeypatch,
+                                                 django_capture_on_commit_callbacks):
+    conn = make_connection(tenants[0])
+    msg = outbound.queue_text(make_conversation(tenants[0]), "Oi")
+    _broker_down(monkeypatch)
+    with django_capture_on_commit_callbacks(execute=True):
+        assert outbound.flush_pending(conn) == 1
+    msg.refresh_from_db()
+    assert msg.status == "pending"
+
+
+def test_unreadable_token_fails_connection_and_keeps_message_pending(tenants, settings):
+    settings.WHATSAPP_FAKE_GRAPH = True
+    graph.FakeGraphClient.sent = []
+    restaurant = tenants[0]
+    User.objects.create_user(email="a@x.com", password="x", restaurant=restaurant,
+                             role=User.Role.ADMIN, is_active=True)
+    conn = make_connection(restaurant)
+    WhatsAppConnection.objects.filter(pk=conn.pk).update(token_encrypted="chave-perdida")
+    msg = outbound.queue_text(make_conversation(restaurant), "Oi")
+    send_message(msg.id)
+    conn.refresh_from_db()
+    assert conn.status == "failed"
+    assert conn.failure_reason == ("Não foi possível ler o token salvo. "
+                                   "Peça a reconexão do número.")
+    assert len(mail.outbox) == 1
+    msg.refresh_from_db()
+    assert msg.status == "pending"
+    assert msg.attempts == 0
+    assert graph.FakeGraphClient.sent == []

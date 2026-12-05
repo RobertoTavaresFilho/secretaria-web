@@ -59,8 +59,9 @@ class GraphClient:
             raise GraphError("temporary", None, self._scrub(type(exc).__name__)) from None
         if response.status_code >= 400:
             try:
-                error = response.json().get("error", {})
-            except ValueError:
+                body = response.json()
+                error = body.get("error", {}) if isinstance(body, dict) else {}
+            except (ValueError, TypeError):
                 error = {}
             code = error.get("code") if isinstance(error, dict) else None
             code = code if isinstance(code, int) else None

@@ -28,6 +28,16 @@ MAX_BODY_BYTES = 1_048_576
 class WebhookThrottle(ClientRateThrottle):
     scope = "whatsapp_webhook"
 
+    def allow_request(self, request, view):
+        # Fail open: with the cache (Redis) down, a received message must still be stored.
+        try:
+            return super().allow_request(request, view)
+        except Exception as exc:
+            # Only the class: the exception text may carry the cache URL and credentials.
+            logger.warning("WhatsApp webhook throttle unavailable (%s); allowing request",
+                           type(exc).__name__)
+            return True
+
 
 def _verify(request):
     expected = request.GET.get("hub.verify_token", "")

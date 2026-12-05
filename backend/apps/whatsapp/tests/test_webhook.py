@@ -151,3 +151,19 @@ def test_invalid_phone_number_id_is_skipped_not_500(client, signed_post, connect
     assert response.status_code == 200
     assert response.json() == {"received": 0}
     assert WebhookEvent.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_throttle_cache_down_fails_open_and_keeps_event(client, signed_post, connection,
+                                                        scheduled, monkeypatch, caplog):
+    from apps.whatsapp.api.webhook import WebhookThrottle
+
+    def cache_down(*args, **kwargs):
+        raise ConnectionError("redis://user:pass@cache down")
+
+    monkeypatch.setattr(WebhookThrottle.cache, "get", cache_down)
+    response = signed_post(cloud_payload("PNID1", messages=[text_message("wamid.R")]))
+    assert response.status_code == 200
+    assert WebhookEvent.objects.get(event_key="msg:wamid.R").status == "received"
+    assert "ConnectionError" in caplog.text
+    assert "redis://" not in caplog.text

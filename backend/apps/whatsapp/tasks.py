@@ -43,7 +43,14 @@ def process_webhook_event(self, event_id: int):
         fields = {"attempts": F("attempts") + 1, "last_error": last_error}
         if exhausted:
             fields["status"] = WebhookEvent.Status.FAILED
-        WebhookEvent.objects.filter(pk=event_id).update(**fields)
+        # Only a still-received event: an error raised after process_event committed (e.g. by
+        # an on_commit callback) must not turn a processed event into failed.
+        updated = WebhookEvent.objects.filter(
+            pk=event_id, status=WebhookEvent.Status.RECEIVED).update(**fields)
+        if not updated:
+            logger.warning("WhatsApp webhook event id=%s raised after processing (%s)",
+                           event_id, type(exc).__name__)
+            return
         logger.warning("WhatsApp webhook event id=%s failed (%s), retry %s/%s", event_id,
                        type(exc).__name__, self.request.retries, self.max_retries)
         if exhausted:

@@ -68,3 +68,13 @@ def test_token_never_in_error_detail():
     assert exc.value.code == 190
     assert TOKEN not in str(exc.value)
     assert TOKEN not in exc.value.detail
+
+
+@pytest.mark.parametrize("body", [[1, 2], "texto", 42, None, {"error": "string"}])
+def test_non_object_error_body_is_classified_not_crash(body):
+    client = make_client(lambda r: httpx.Response(400, json=body))
+    with pytest.raises(GraphError) as exc:
+        client.send_text("5511999", "oi")
+    assert exc.value.kind == "message"
+    assert exc.value.code is None
+    assert exc.value.detail == "HTTP 400"

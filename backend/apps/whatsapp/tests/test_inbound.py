@@ -396,3 +396,25 @@ def test_processing_failure_then_success(tenants, monkeypatch, fake_graph):
 def test_retry_backoff_is_exponential_from_5s():
     assert [tasks.event_backoff(n) for n in range(5)] == [5, 10, 20, 40, 80]
     assert tasks.process_webhook_event.max_retries == 5
+
+
+def test_error_after_event_committed_does_not_overwrite_processed(tenants, monkeypatch,
+                                                                  fake_graph):
+    """An error raised after process_event committed (e.g. by an on_commit dispatch) must not
+    turn a processed event into failed."""
+    restaurant = tenants[0]
+    make_connection(restaurant)
+    event = msg_event(restaurant, text_message("wamid.AFTER", WA))
+    real = inbound.process_event
+
+    def commits_then_raises(ev):
+        real(ev)
+        raise ConnectionError("broker down after commit")
+
+    monkeypatch.setattr(inbound, "process_event", commits_then_raises)
+    tasks.process_webhook_event.apply(args=[event.id])  # eager: retries run inline
+    event.refresh_from_db()
+    assert event.status == "processed"
+    assert event.attempts == 0
+    assert event.last_error == ""
+    assert Message.objects.filter(provider_message_id="wamid.AFTER").count() == 1

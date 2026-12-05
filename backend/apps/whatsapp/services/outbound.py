@@ -17,6 +17,7 @@ MAX_RETRIES = 6
 BACKOFF_BASE_SECONDS = 10
 TEMPORARY_REASON = "Falha temporária persistente na Meta."
 CREDENTIAL_REASON = "Token inválido ou revogado na Meta."
+TOKEN_UNREADABLE_REASON = "Não foi possível ler o token salvo. Peça a reconexão do número."
 
 
 def backoff(retries: int) -> float:
@@ -25,15 +26,28 @@ def backoff(retries: int) -> float:
     return base + random.uniform(0, base * 0.25)
 
 
-def queue_text(conversation, text: str, *, is_welcome: bool = False) -> Message:
+def _dispatch(message_id: int) -> None:
+    """Schedule the send. Runs in on_commit callbacks, so it must never raise.
+
+    If the broker is down the message stays pending and requeue_stale (tasks.py) picks it up.
+    """
     from apps.whatsapp.tasks import send_message
 
+    try:
+        send_message.delay(message_id)
+    except Exception as exc:
+        # Only the id and the class: the text may carry the broker URL or message content.
+        logger.warning("Could not schedule WhatsApp message id=%s (%s)", message_id,
+                       type(exc).__name__)
+
+
+def queue_text(conversation, text: str, *, is_welcome: bool = False) -> Message:
     message = Message.objects.create(
         restaurant=conversation.restaurant, conversation=conversation,
         direction=Message.Direction.OUTBOUND, kind=Message.Kind.TEXT, text=text,
         status=Message.Status.PENDING, is_welcome=is_welcome,
     )
-    transaction.on_commit(lambda: send_message.delay(message.id))
+    transaction.on_commit(lambda: _dispatch(message.id))
     return message
 
 
@@ -43,14 +57,12 @@ def flush_pending(connection) -> int:
     Dispatching on commit matters: callers activate the connection in the same transaction,
     and a worker must not read the connection before that change is visible.
     """
-    from apps.whatsapp.tasks import send_message
-
     ids = list(Message.objects.filter(
         restaurant=connection.restaurant, direction=Message.Direction.OUTBOUND,
         status=Message.Status.PENDING,
     ).order_by("id").values_list("id", flat=True))
     for message_id in ids:
-        transaction.on_commit(lambda message_id=message_id: send_message.delay(message_id))
+        transaction.on_commit(lambda message_id=message_id: _dispatch(message_id))
     return len(ids)
 
 
@@ -73,7 +85,13 @@ def deliver(message_id: int, *, exhausted: bool = False) -> bool:
             message.save(update_fields=["status"])
             return False
 
-        client = graph.get_graph_client(connection)
+        try:
+            client = graph.get_graph_client(connection)
+        except ValueError:
+            # The stored token cannot be decrypted (key lost or rotated away). Retrying will
+            # not help: fail the connection so the team reconnects; the message stays pending.
+            connection_service.mark_failed(connection, TOKEN_UNREADABLE_REASON)
+            return False
         try:
             wamid = client.send_text(message.conversation.customer.wa_id, message.text)
         except GraphError as exc:
