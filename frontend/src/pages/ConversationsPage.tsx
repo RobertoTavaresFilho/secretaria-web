@@ -16,7 +16,7 @@ function ConversationRow({ item }: { item: ConversationItem }) {
   return (
     <li>
       <Link to={`/conversas/${item.id}`}>{item.contact}</Link>
-      {item.handoff_reason && <> <span>{item.handoff_reason}</span></>}
+      {item.status === "waiting_human" && item.handoff_reason && <> <span>{item.handoff_reason}</span></>}
       {waiting && <> <span className="muted">{waiting}</span></>}
       {item.status === "human" && item.assigned_to && <> <span className="muted">Com {item.assigned_to.name}</span></>}
       {item.alert_visible && item.alert_level >= 1 && (

@@ -168,6 +168,9 @@ export function ConversationPage() {
             {label}
           </button>
         ))}
+        {detail.can.return && (
+          <span className="muted"> Enquanto não houver resposta automática, a conversa só volta para a fila quando o cliente escrever de novo.</span>
+        )}
       </div>
 
       {error && <p role="alert" className="error">{error}</p>}

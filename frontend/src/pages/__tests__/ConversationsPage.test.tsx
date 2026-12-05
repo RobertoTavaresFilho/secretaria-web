@@ -56,6 +56,7 @@ describe("Caixa de entrada", () => {
 
     await user.click(screen.getByRole("tab", { name: "Em atendimento" }));
     expect(await screen.findByText("Com Téo")).toBeInTheDocument();
+    expect(screen.queryByText("Cliente pediu atendente")).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Automáticas" }));
     await user.click(screen.getByRole("tab", { name: "Concluídas" }));
     await waitFor(() => expect(urls).toContain("closed"));

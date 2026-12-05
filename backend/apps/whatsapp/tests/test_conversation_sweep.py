@@ -141,6 +141,34 @@ def test_auto_return_does_not_race_a_reply(conv, people):
     assert not ConversationEvent.objects.filter(conversation=conv, kind="auto_returned").exists()
 
 
+@pytest.mark.parametrize("failing", ["raise_alert", "auto_return"])
+def test_sweep_continues_after_a_failure_on_one_conversation(tenants, people, failing, monkeypatch,
+                                                              caplog):
+    bad, good = [Conversation.objects.create(
+        restaurant=tenants[0], customer=Customer.objects.create(restaurant=tenants[0], wa_id=wa),
+        last_inbound_at=timezone.now()) for wa in ("5511999990011", "5511999990012")]
+    for c in (bad, good):
+        svc.assume(c.pk, people["attendant"])
+    start = timezone.now()
+    original = getattr(svc, failing)
+
+    def flaky(pk, *args):
+        if pk == bad.pk:
+            raise RuntimeError("boom")
+        return original(pk, *args)
+
+    monkeypatch.setattr(svc, failing, flaky)
+    minutes = 150 if failing == "auto_return" else 30
+    result = svc.sweep_inactive(now=start + timedelta(minutes=minutes))
+
+    key = "returned" if failing == "auto_return" else "alerted"
+    assert result[key] == 1
+    good.refresh_from_db()
+    assert good.status == (S.AUTOMATION if failing == "auto_return" else S.HUMAN)
+    assert good.alert_level == (0 if failing == "auto_return" else 1)
+    assert f"id={bad.pk}" in caplog.text
+
+
 def test_reply_after_auto_return_is_a_conflict(conv, people):
     conv = assumed(conv, people["attendant"])
     seen = conv.last_human_activity_at

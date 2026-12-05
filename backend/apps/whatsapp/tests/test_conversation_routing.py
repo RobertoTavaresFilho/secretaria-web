@@ -171,7 +171,7 @@ def test_human_reply_requires_assignee_window_and_text(connection, fake_graph, p
     svc.assume(conv.pk, attendant)
     with pytest.raises(svc.ConversationConflict) as other:
         svc.queue_human_reply(conv.pk, manager, "oi")
-    assert other.value.detail == "Assuma a conversa para responder."
+    assert other.value.detail == "Outra pessoa está atendendo esta conversa."
 
     with pytest.raises(ValueError, match="^Escreva uma mensagem.$"):
         svc.queue_human_reply(conv.pk, attendant, "   ")

@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 
 from django.db import transaction
@@ -7,6 +8,8 @@ from apps.audit.services import record_event
 from apps.identity.models import User
 from apps.whatsapp.models import Conversation, ConversationEvent, Message
 from apps.whatsapp.services import outbound
+
+logger = logging.getLogger(__name__)
 
 S = Conversation.Status
 Kind = ConversationEvent.Kind
@@ -24,6 +27,7 @@ STATE_CHANGED = "Esta conversa mudou de estado. Atualize a página."
 MANAGERS = (User.Role.ADMIN, User.Role.MANAGER)
 MAX_REPLY_LENGTH = 4096
 REPLY_NOT_ASSIGNED = "Assuma a conversa para responder."
+REPLY_OTHER_ASSIGNEE = "Outra pessoa está atendendo esta conversa."
 REPLY_BLANK = "Escreva uma mensagem."
 REPLY_TOO_LONG = f"A mensagem pode ter no máximo {MAX_REPLY_LENGTH} caracteres."
 REPLY_OUTSIDE_WINDOW = ("Fora da janela de 24h do WhatsApp: só é possível responder depois que "
@@ -196,8 +200,10 @@ def queue_human_reply(conversation_id, user, text) -> Message:
     """
     with transaction.atomic():
         conversation = _locked(conversation_id, user)
-        if conversation.status != S.HUMAN or conversation.assigned_to_id != user.pk:
+        if conversation.status != S.HUMAN:
             raise ConversationConflict(REPLY_NOT_ASSIGNED)
+        if conversation.assigned_to_id != user.pk:
+            raise ConversationConflict(REPLY_OTHER_ASSIGNEE)
         text = (text or "").strip()
         if not text:
             raise ReplyRejected(REPLY_BLANK)
@@ -256,10 +262,13 @@ def sweep_inactive(now=None) -> dict:
             .order_by("id").values_list("pk", "last_human_activity_at", "alert_level"))
     for pk, seen, level in idle.iterator():
         inactive_for = now - seen
-        if inactive_for >= AUTO_RETURN_AFTER:
-            returned += auto_return(pk, seen)
-        elif inactive_for >= ALERT_ALL_AFTER and level < 2:
-            alerted += raise_alert(pk, seen, 2)
-        elif inactive_for < ALERT_ALL_AFTER and level < 1:
-            alerted += raise_alert(pk, seen, 1)
+        try:
+            if inactive_for >= AUTO_RETURN_AFTER:
+                returned += auto_return(pk, seen)
+            elif inactive_for >= ALERT_ALL_AFTER and level < 2:
+                alerted += raise_alert(pk, seen, 2)
+            elif inactive_for < ALERT_ALL_AFTER and level < 1:
+                alerted += raise_alert(pk, seen, 1)
+        except Exception:
+            logger.exception("Sweep failed for conversation id=%s", pk)
     return {"alerted": alerted, "returned": returned}

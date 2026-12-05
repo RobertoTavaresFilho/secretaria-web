@@ -206,7 +206,7 @@ O beat agenda `apps.whatsapp.tasks.sweep_conversations` a cada 60 segundos (entr
 
 - aos 30 minutos, alerta de nível 1 (visível para o responsável);
 - aos 60 minutos, alerta de nível 2 (visível para toda a equipe);
-- às 2 horas, devolução automática: a conversa volta para `waiting_human` e perde o responsável.
+- às 2 horas, devolução automática: a conversa volta para Automação ativa (aba Automáticas) e perde o responsável. Enquanto não houver resposta automática (E5), ela só volta para a fila quando o cliente escrever de novo.
 
 Se o beat ou o worker estiverem parados, os alertas e a devolução ficam atrasados, mas nada se perde; a varredura seguinte aplica o que estiver vencido. Rode um único `beat` por ambiente. Para conferir: `docker compose logs beat worker --tail 50`.
 
@@ -214,7 +214,7 @@ Se o beat ou o worker estiverem parados, os alertas e a devolução ficam atrasa
 
 - **Menu Conversas** (admin, gerente e atendente): caixa de entrada com abas "Aguardando atendimento" e "Em atendimento", contadores e alertas. A lista é atualizada por consulta periódica (sem websocket), de modo que uma mudança pode levar alguns segundos para aparecer.
 - **Estados:** Automação ativa, Aguardando atendimento, Em atendimento e Concluída. Hoje não há resposta automática: toda mensagem de cliente que chega a uma conversa em automação ou concluída vai para "Aguardando atendimento", com o motivo (por exemplo, mídia ou texto sem automação). Uma conversa concluída é reaberta por nova mensagem do cliente.
-- **Ações:** assumir, responder, concluir e devolver à fila. Admin e gerente também transferem para si e concluem ou devolvem a conversa de outra pessoa. Quem perde uma corrida (duas pessoas assumindo ao mesmo tempo) vê a mensagem "outra pessoa já assumiu"; nenhuma resposta é perdida.
+- **Ações:** assumir, responder, concluir e devolver à automação. Admin e gerente também transferem para si e concluem ou devolvem a conversa de outra pessoa. Quem perde uma corrida (duas pessoas assumindo ao mesmo tempo) vê a mensagem "outra pessoa já assumiu"; nenhuma resposta é perdida.
 - **Janela de 24 h:** a resposta pelo painel só sai em até 24 h da última mensagem do cliente; fora disso o painel avisa e só permite responder depois de uma nova mensagem.
 - **Histórico:** cada mudança de estado registra quem fez e quando (assumiu, transferiu, concluiu, devolveu, devolução automática).
 - **Privacidade:** o conteúdo das mensagens não vai para logs nem para a auditoria; só o tipo do evento e os ids.

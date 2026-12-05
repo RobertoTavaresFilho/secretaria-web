@@ -35,7 +35,7 @@ export const STATUS_LABELS: Record<ConversationStatus, string> = {
 };
 
 export interface ConversationMessage extends WhatsAppMessage {
-  sent_by_name: string;
+  sent_by_name: string | null;
 }
 
 export interface ConversationDetail extends ConversationItem {

@@ -158,6 +158,7 @@ def test_assume_conflict_returns_409_detail(people, client_for):
     nope = client_for(people["attendant"]).post(f"{BASE}{conv.pk}/reply/", {"text": "oi"},
                                                 format="json")
     assert nope.status_code == 409
+    assert nope.json() == {"detail": "Outra pessoa está atendendo esta conversa."}
 
 
 @pytest.mark.django_db

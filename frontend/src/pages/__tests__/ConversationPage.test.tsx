@@ -60,6 +60,7 @@ describe("Conversa aberta", () => {
     expect(screen.getByText(/Téo Atendente/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Concluir" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Devolver à automação" })).toBeInTheDocument();
+    expect(screen.getByText("Enquanto não houver resposta automática, a conversa só volta para a fila quando o cliente escrever de novo.")).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/assume/"))).toBe(true);
   });
 
