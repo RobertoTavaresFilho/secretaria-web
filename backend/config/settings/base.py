@@ -31,6 +31,7 @@ REST_FRAMEWORK = {
         "password_reset_confirm": os.environ.get("PASSWORD_RESET_CONFIRM_RATE", "10/hour"),
         "login": os.environ.get("LOGIN_RATE", "10/minute"),
         "login_account": os.environ.get("LOGIN_ACCOUNT_RATE", "20/hour"),
+        "whatsapp_webhook": os.environ.get("WHATSAPP_WEBHOOK_RATE", "600/minute"),
     },
     # Number of trusted reverse proxies in front of the app. 0 = ignore X-Forwarded-For,
     # so clients cannot pick their own throttle identity.
