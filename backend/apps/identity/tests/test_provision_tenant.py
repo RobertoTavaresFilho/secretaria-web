@@ -66,3 +66,21 @@ def test_management_command_fails_cleanly_on_duplicate():
     with pytest.raises(CommandError):
         call_command("provision_tenant", "--name", "X", "--slug", "cantina",
                      "--admin-email", "x@example.com", stdout=StringIO())
+
+
+@pytest.mark.django_db
+def test_provision_tenant_sets_timezone():
+    call_command("provision_tenant", "--name", "A", "--slug", "a",
+                 "--admin-email", "a@example.com", "--timezone", "America/Manaus",
+                 stdout=StringIO())
+    call_command("provision_tenant", "--name", "B", "--slug", "b",
+                 "--admin-email", "b@example.com", stdout=StringIO())
+
+    assert Restaurant.objects.get(slug="a").timezone == "America/Manaus"
+    assert Restaurant.objects.get(slug="b").timezone == "America/Sao_Paulo"
+
+    with pytest.raises(CommandError):
+        call_command("provision_tenant", "--name", "C", "--slug", "c",
+                     "--admin-email", "c@example.com", "--timezone", "Mars/Base",
+                     stdout=StringIO())
+    assert not Restaurant.objects.filter(slug="c").exists()
