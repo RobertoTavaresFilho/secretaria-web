@@ -16,16 +16,21 @@ def time_field():
     return serializers.TimeField(format=TIME_FORMAT, input_formats=[TIME_FORMAT])
 
 
-def check_periods(periods: list[dict], message_key: str = "periods") -> None:
+WEEKDAY_NAMES = ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
+CLOSES_BEFORE_OPENS = ("o fechamento deve ser depois da abertura. Períodos que passam da "
+                       "meia-noite não são aceitos; use 23:59 como fechamento.")
+OVERLAP = "os períodos não podem se sobrepor."
+
+
+def period_error(periods: list[dict]) -> str | None:
     """Each period closes after it opens and none overlap (touching ones are fine)."""
-    for period in periods:
-        if period["closes_at"] <= period["opens_at"]:
-            raise serializers.ValidationError(
-                {message_key: "O horário de fechamento deve ser depois do de abertura."})
+    if any(period["closes_at"] <= period["opens_at"] for period in periods):
+        return CLOSES_BEFORE_OPENS
     ordered = sorted(periods, key=lambda p: p["opens_at"])
     for before, after in zip(ordered, ordered[1:], strict=False):
         if after["opens_at"] < before["closes_at"]:
-            raise serializers.ValidationError({message_key: "Os períodos não podem se sobrepor."})
+            return OVERLAP
+    return None
 
 
 class PeriodSerializer(serializers.Serializer):
@@ -51,7 +56,9 @@ class DateExceptionSerializer(serializers.Serializer):
         if not attrs["closed"] and not periods:
             raise serializers.ValidationError(
                 {"periods": "Informe ao menos um período ou marque o dia como fechado."})
-        check_periods(periods)
+        error = period_error(periods)
+        if error:
+            raise serializers.ValidationError({"periods": f"{attrs['date']:%d/%m/%Y}: {error}"})
         return attrs
 
 
@@ -60,8 +67,14 @@ class HoursSerializer(serializers.Serializer):
     exceptions = DateExceptionSerializer(many=True, default=list)
 
     def validate_weekly(self, weekly):
-        for weekday in {period["weekday"] for period in weekly}:
-            check_periods([p for p in weekly if p["weekday"] == weekday])
+        # Errors go under "weekly" (a list of messages), each naming its weekday.
+        errors = []
+        for weekday in sorted({period["weekday"] for period in weekly}):
+            error = period_error([p for p in weekly if p["weekday"] == weekday])
+            if error:
+                errors.append(f"{WEEKDAY_NAMES[weekday]}: {error}")
+        if errors:
+            raise serializers.ValidationError(errors)
         return weekly
 
     def validate_exceptions(self, exceptions):

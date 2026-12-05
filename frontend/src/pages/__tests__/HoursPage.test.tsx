@@ -51,16 +51,40 @@ describe("Horários", () => {
     });
   });
 
-  it("shows an overlap error returned by the server in an alert", async () => {
+  it("shows the weekly error returned by the server (real DRF shape) in an alert", async () => {
     mockApi(routes({
-      "PUT /api/config/hours/draft/": { status: 400, body: { detail: "Os períodos de segunda se sobrepõem." } },
+      "PUT /api/config/hours/draft/": {
+        status: 400, body: { weekly: ["Segunda: os períodos não podem se sobrepor."] },
+      },
     }));
     renderApp("/horarios");
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: "Salvar rascunho" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Os períodos de segunda se sobrepõem.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Segunda: os períodos não podem se sobrepor.");
+  });
+
+  it("shows a nested exception error returned by the server", async () => {
+    mockApi(routes({
+      "PUT /api/config/hours/draft/": {
+        status: 400, body: { exceptions: { "0": { periods: ["25/12/2026: os períodos não podem se sobrepor."] } } },
+      },
+    }));
+    renderApp("/horarios");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Salvar rascunho" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("25/12/2026: os períodos não podem se sobrepor.");
+  });
+
+  it("explains under the time inputs that periods cannot cross midnight", async () => {
+    mockApi(routes());
+    renderApp("/horarios");
+
+    const monday = await screen.findByRole("group", { name: "Segunda-feira" });
+    expect(within(monday).getByText(/use 23:59 como fechamento/)).toBeInTheDocument();
   });
 
   it("lists the national holidays of the year", async () => {

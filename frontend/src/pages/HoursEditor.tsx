@@ -28,6 +28,7 @@ export function PeriodRows({ periods, onChange }: PeriodRowsProps) {
             onClick={() => onChange(periods.filter((_, i) => i !== index))}>Remover período</button>
         </div>
       ))}
+      <p className="muted">Períodos que passam da meia-noite não são aceitos; use 23:59 como fechamento.</p>
       <button type="button" className="secondary"
         onClick={() => onChange([...periods, { opens_at: "", closes_at: "" }])}>Adicionar período</button>
     </>

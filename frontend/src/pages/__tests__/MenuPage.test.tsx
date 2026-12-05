@@ -61,6 +61,64 @@ describe("Cardápio", () => {
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
   });
 
+  it.each(["0", "0,00"])("rejects the price %s as invalid without saving", async (price) => {
+    const draft = { content: menu(null), changes: emptyChanges, warnings: [] };
+    const calls = mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/config/menu/": { body: { published: menu(null), version, has_draft: true } },
+      "GET /api/config/menu/draft/": { body: draft },
+    });
+    renderApp("/cardapio");
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("Preço (R$)"), price);
+    await user.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Preço inválido");
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  it("blocks saving blank item and category names with a message", async () => {
+    const draft = { content: menu(null), changes: emptyChanges, warnings: [] };
+    const calls = mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/config/menu/": { body: { published: menu(null), version, has_draft: true } },
+      "GET /api/config/menu/draft/": { body: draft },
+    });
+    renderApp("/cardapio");
+    const user = userEvent.setup();
+
+    await user.clear(await screen.findByLabelText("Nome do item"));
+    await user.clear(screen.getByLabelText("Nome da categoria"));
+    await user.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Informe o nome de todas as categorias.");
+    expect(alert).toHaveTextContent("Informe o nome de todos os itens.");
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  it("shows a nested item error returned by the server (real DRF shape)", async () => {
+    const draft = { content: menu(null), changes: emptyChanges, warnings: [] };
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/config/menu/": { body: { published: menu(null), version, has_draft: true } },
+      "GET /api/config/menu/draft/": { body: draft },
+      "PUT /api/config/menu/draft/": {
+        status: 400,
+        body: { categories: { "0": { items: { "0": { name: ["Certifique-se de que este campo não tenha mais de 160 caracteres."] } } } } },
+      },
+      ...csrfRoute,
+    });
+    renderApp("/cardapio");
+    const user = userEvent.setup();
+
+    await screen.findByLabelText("Nome do item");
+    await user.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("não tenha mais de 160 caracteres");
+  });
+
   it("shows Incluído no rodízio for an item without price", async () => {
     mockApi({
       "GET /api/auth/me/": { body: adminUser },

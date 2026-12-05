@@ -34,6 +34,7 @@ def test_overlapping_periods_rejected_and_draft_unchanged(admin):
     bad = put(admin, [MONDAY_LUNCH, {"weekday": 0, "opens_at": "14:00", "closes_at": "16:00"}])
 
     assert bad.status_code == 400
+    assert bad.json() == {"weekly": ["Segunda: os períodos não podem se sobrepor."]}
     assert admin.get(DRAFT).json()["content"] == {
         "weekly": [MONDAY_LUNCH], "exceptions": []}
 
@@ -45,9 +46,12 @@ def test_touching_periods_allowed(admin):
 
 
 def test_crossing_midnight_rejected(admin):
-    bad = put(admin, [{"weekday": 0, "opens_at": "22:00", "closes_at": "01:00"}])
+    bad = put(admin, [{"weekday": 6, "opens_at": "22:00", "closes_at": "01:00"}])
 
     assert bad.status_code == 400
+    assert bad.json() == {"weekly": [
+        "Domingo: o fechamento deve ser depois da abertura. Períodos que passam da meia-noite "
+        "não são aceitos; use 23:59 como fechamento."]}
 
 
 def test_invalid_weekday_rejected(admin):
@@ -73,6 +77,9 @@ def test_overlapping_exception_periods_rejected(admin):
         {"opens_at": "14:00", "closes_at": "16:00"}]}])
 
     assert bad.status_code == 400
+    # DRF keys list-serializer errors by item index.
+    assert bad.json() == {"exceptions": {
+        "0": {"periods": ["25/12/2026: os períodos não podem se sobrepor."]}}}
 
 
 def test_duplicate_exception_dates_rejected(admin):

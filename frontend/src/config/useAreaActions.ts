@@ -24,7 +24,8 @@ export function useAreaActions() {
       if (rejected && rejected.length) setErrors(rejected);
       else if (success) setNotice(success);
     } catch (err) {
-      setErrors([err instanceof ApiError ? err.message : fallback]);
+      if (err instanceof ApiError) setErrors(err.errors.length ? err.errors : [err.message]);
+      else setErrors([fallback]);
     } finally {
       setBusy(false);
     }

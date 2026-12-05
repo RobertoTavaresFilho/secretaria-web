@@ -14,7 +14,10 @@ export function resetCsrfToken() {
 
 export class ApiError extends Error {
   readonly status: number;
-  /** Per-item messages some endpoints return next to `detail` (e.g. publish rejections). */
+  /**
+   * Per-item messages: the `errors` list some endpoints return next to `detail` (e.g. publish
+   * rejections), or every message of a DRF field-error body, however deeply nested.
+   */
   readonly errors: string[];
 
   constructor(status: number, message: string, errors: string[] = []) {
@@ -41,14 +44,25 @@ async function csrfToken(): Promise<string> {
   return cachedCsrfToken;
 }
 
-/** `detail`, or else the first message of a DRF field-error body ({"cnpj": ["..."]}). */
-function errorDetail(data: unknown): string | null {
-  if (!data || typeof data !== "object") return null;
-  if ("detail" in data && typeof data.detail === "string") return data.detail;
-  for (const value of Object.values(data)) {
-    if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+/** Every string inside a DRF error body, in order: {"weekly": ["..."]}, {"items": {"0": {"name": ["..."]}}}. */
+function collectMessages(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(collectMessages);
+  if (value && typeof value === "object") return Object.values(value).flatMap(collectMessages);
+  return [];
+}
+
+/** Message and per-item list of an error body: `detail` + `errors`, or a DRF field-error body. */
+function errorDetail(data: unknown): { message: string | null; errors: string[] } {
+  if (!data || typeof data !== "object") return { message: null, errors: [] };
+  if ("detail" in data && typeof data.detail === "string") {
+    const errors = "errors" in data && Array.isArray(data.errors)
+      ? data.errors.filter((e): e is string => typeof e === "string")
+      : [];
+    return { message: data.detail, errors };
   }
-  return null;
+  const errors = collectMessages(data);
+  return { message: errors[0] ?? null, errors };
 }
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -69,12 +83,8 @@ export async function api<T>(path: string, options: { method?: Method; body?: un
   if (response.status === 204) return null as T;
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const detail = errorDetail(data) ?? "Não foi possível concluir a operação.";
-    const errors =
-      data && typeof data === "object" && "errors" in data && Array.isArray(data.errors)
-        ? data.errors.filter((e): e is string => typeof e === "string")
-        : [];
-    throw new ApiError(response.status, detail, errors);
+    const { message, errors } = errorDetail(data);
+    throw new ApiError(response.status, message ?? "Não foi possível concluir a operação.", errors);
   }
   return data as T;
 }
