@@ -99,7 +99,7 @@ Nunca versione `.env`, tokens, senhas ou chaves reais. Logs são JSON e o filtro
 
 ## Configuração operacional (E2): rascunho e publicação
 
-Cada restaurante configura quatro áreas versionadas, todas sob `/api/config/`: `hours` (horários e exceções), `reservation-rules` (cinco valores inteiros), `menu` (cardápio manual) e `knowledge` (base de conhecimento). O perfil do restaurante fica em `/api/restaurant/` e o checklist de primeiros passos em `/api/config/status/`.
+Cada restaurante configura quatro áreas versionadas, todas sob `/api/config/`: `hours` (horários e exceções), `reservation-rules` (cinco valores inteiros), `menu` (cardápio manual) e `knowledge` (base de conhecimento). O perfil do restaurante fica em `/api/restaurant/` (administrador e gerente leem, só o administrador altera; o atendente recebe 403) e o checklist de primeiros passos em `/api/config/status/`.
 
 Fluxo de uma área, igual para as quatro:
 

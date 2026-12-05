@@ -27,9 +27,9 @@ function Header() {
       {user && (
         <nav aria-label="Principal">
           <Link to="/">Início</Link>
-          <Link to="/restaurante">Restaurante</Link>
           {user.role !== "attendant" && (
             <>
+              <Link to="/restaurante">Restaurante</Link>
               <Link to="/horarios">Horários</Link>
               <Link to="/regras-de-reserva">Regras de reserva</Link>
               <Link to="/cardapio">Cardápio</Link>
@@ -71,7 +71,8 @@ export function AppRoutes() {
           <Route path="/" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
           <Route path="/funcionarios"
             element={<ProtectedRoute role="admin"><EmployeesPage /></ProtectedRoute>} />
-          <Route path="/restaurante" element={<ProtectedRoute><RestaurantProfilePage /></ProtectedRoute>} />
+          <Route path="/restaurante"
+            element={<ProtectedRoute role={["admin", "manager"]}><RestaurantProfilePage /></ProtectedRoute>} />
           <Route path="/regras-de-reserva"
             element={<ProtectedRoute role={["admin", "manager"]}><ReservationRulesPage /></ProtectedRoute>} />
           <Route path="/horarios"

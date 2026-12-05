@@ -33,7 +33,8 @@ class KnowledgeSerializer(serializers.Serializer):
     def validate_faqs(self, faqs):
         known = set(FaqEntry.objects.filter(version__restaurant=self.context["restaurant"])
                     .values_list("key", flat=True))
-        check_keys([faq["key"] for faq in faqs], known, "perguntas")
+        check_keys([faq["key"] for faq in faqs], known,
+                   "Há perguntas repetidas.", "Pergunta desconhecida.")
         return faqs
 
 
@@ -45,8 +46,8 @@ class KnowledgeArea(Area):
     def serialize(self, version) -> dict:
         sections = {s.category: s.text for s in version.sections.all()}
         return {
-            "sections": {category: sections[category] for category in CATEGORIES
-                         if category in sections},
+            # All six keys, "" when empty (empty sections are not stored).
+            "sections": {category: sections.get(category, "") for category in CATEGORIES},
             "faqs": [{"key": str(faq.key), "question": faq.question, "answer": faq.answer,
                       "position": faq.position}
                      for faq in version.faqs.order_by("position", "id")],

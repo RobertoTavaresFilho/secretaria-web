@@ -1,7 +1,7 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { adminUser, csrfRoute, managerUser, mockApi, renderApp } from "../../test-utils";
+import { adminUser, attendantUser, csrfRoute, managerUser, mockApi, renderApp } from "../../test-utils";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -53,5 +53,48 @@ describe("Restaurante", () => {
     expect(await screen.findByLabelText("Nome do restaurante")).toBeDisabled();
     expect(screen.getByLabelText("CNPJ")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
+  });
+
+  it("blocks the attendant and hides the Restaurante link", async () => {
+    const calls = mockApi({ "GET /api/auth/me/": { body: attendantUser } });
+    renderApp("/restaurante");
+
+    expect(await screen.findByRole("heading", { name: "Acesso restrito" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Principal" });
+    expect(within(nav).queryByRole("link", { name: "Restaurante" })).not.toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/api/restaurant/")).toBe(false);
+  });
+
+  it("offers the Brazilian time zones in a select and sends the chosen one", async () => {
+    const calls = mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/restaurant/": { body: profile },
+      ...csrfRoute,
+      "PATCH /api/restaurant/": { body: { ...profile, timezone: "America/Manaus" } },
+    });
+    renderApp("/restaurante");
+    const user = userEvent.setup();
+
+    const select = await screen.findByLabelText("Fuso horário");
+    expect(select).toHaveValue("America/Sao_Paulo");
+    expect(within(select).getByRole("option", { name: /Manaus/ })).toHaveValue("America/Manaus");
+    expect(within(select).getAllByRole("option").length).toBeGreaterThanOrEqual(11);
+    await user.selectOptions(select, "America/Manaus");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+
+    expect(await screen.findByText("Dados do restaurante salvos.")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ timezone: "America/Manaus" });
+  });
+
+  it("keeps a current time zone that is outside the Brazilian list", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/restaurant/": { body: { ...profile, timezone: "Europe/Lisbon" } },
+    });
+    renderApp("/restaurante");
+
+    const select = await screen.findByLabelText("Fuso horário");
+    expect(select).toHaveValue("Europe/Lisbon");
+    expect(within(select).getByRole("option", { name: "Europe/Lisbon" })).toBeInTheDocument();
   });
 });

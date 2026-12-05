@@ -36,8 +36,10 @@ class MenuSerializer(serializers.Serializer):
                                .values_list("key", flat=True))
         known_items = set(MenuItem.objects.filter(version__restaurant=restaurant)
                           .values_list("key", flat=True))
-        check_keys([c["key"] for c in categories], known_categories, "categorias")
-        check_keys([i["key"] for c in categories for i in c["items"]], known_items, "itens")
+        check_keys([c["key"] for c in categories], known_categories,
+                   "Há categorias repetidas.", "Categoria desconhecida.")
+        check_keys([i["key"] for c in categories for i in c["items"]], known_items,
+                   "Há itens repetidos.", "Item desconhecido.")
         return categories
 
 

@@ -25,7 +25,8 @@ class EffectiveDay:
     periods: tuple[tuple[time, time], ...]
     source: Literal["weekly", "exception"]
     holiday: str | None  # name of the national holiday or ponto facultativo on this date
-    holiday_kind: HolidayKind | None = None
+    holiday_kind: HolidayKind | None
+    timezone: str  # restaurant's IANA time zone; the periods are wall-clock times in it
 
 
 # Of the package's "optional" category only Carnaval (Monday and Tuesday), Quarta-feira de
@@ -60,7 +61,8 @@ def effective_hours(restaurant, day: date) -> EffectiveDay | None:
         return None
     holiday = _holidays_for(day.year).get(day)
     marks = {"holiday": holiday.name if holiday else None,
-             "holiday_kind": holiday.kind if holiday else None}
+             "holiday_kind": holiday.kind if holiday else None,
+             "timezone": restaurant.timezone}
     exception = version.exceptions.filter(date=day).first()
     if exception is not None:
         periods = tuple(sorted((p.opens_at, p.closes_at) for p in exception.periods.all()))

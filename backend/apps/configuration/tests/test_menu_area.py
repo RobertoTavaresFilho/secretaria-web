@@ -89,9 +89,13 @@ def test_duplicate_key_rejected(admin):
     key = cat["items"][0]["key"]
 
     twice = category([item(key=key), item("Outro", key=key, position=1)], key=cat["key"])
-    assert admin.put(DRAFT, {"categories": [twice]}, format="json").status_code == 400
+    response = admin.put(DRAFT, {"categories": [twice]}, format="json")
+    assert response.status_code == 400
+    assert response.json() == {"categories": ["Há itens repetidos."]}
     same_cat = [category([], key=cat["key"]), category([], "Outra", key=cat["key"], position=1)]
-    assert admin.put(DRAFT, {"categories": same_cat}, format="json").status_code == 400
+    response = admin.put(DRAFT, {"categories": same_cat}, format="json")
+    assert response.status_code == 400
+    assert response.json() == {"categories": ["Há categorias repetidas."]}
 
 
 def test_foreign_item_key_rejected_in_put(people, client_for, admin):
@@ -109,7 +113,9 @@ def test_unknown_key_rejected(admin):
     response = put(admin, category([item(key=str(uuid.uuid4()))]))
 
     assert response.status_code == 400
-    assert "Item desconhecido" in str(response.json())
+    assert response.json() == {"categories": ["Item desconhecido."]}
+    response = put(admin, category([], key=str(uuid.uuid4())))
+    assert response.json() == {"categories": ["Categoria desconhecida."]}
 
 
 def test_sold_out_feature_was_removed(admin):

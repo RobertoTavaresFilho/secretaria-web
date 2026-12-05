@@ -45,3 +45,19 @@ def test_status_profile_complete(people, client_for):
 @pytest.mark.parametrize("role", ["manager", "attendant"])
 def test_status_admin_only(people, client_for, role):
     assert client_for(people[role]).get(URL).status_code == 403
+
+
+@pytest.mark.django_db
+def test_status_ignores_other_tenants(people, client_for):
+    foreign = client_for(people["foreign_admin"])
+    foreign.post("/api/config/menu/draft/")
+    foreign.put("/api/config/menu/draft/", {"categories": []}, format="json")
+    assert foreign.post("/api/config/menu/publish/").status_code == 200
+    foreign.post("/api/config/menu/draft/")
+    foreign.post("/api/config/hours/draft/")
+
+    status = client_for(people["admin"]).get(URL).json()
+
+    assert status["areas"] == {a: FALSE for a in AREAS}
+    assert client_for(people["foreign_admin"]).get(URL).json()["areas"]["menu"] == {
+        "published": True, "has_draft": True}

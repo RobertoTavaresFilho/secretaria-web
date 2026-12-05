@@ -31,7 +31,9 @@ def test_sections_and_faqs_round_trip(admin):
 
     assert response.status_code == 200, response.content
     content = response.json()["content"]
-    assert content["sections"] == {"location": "Centro", "contact": "11 99999-0000"}
+    # Every section key is always present ("" when empty), so form inputs stay controlled.
+    assert content["sections"] == {**dict.fromkeys(SECTIONS, ""), "location": "Centro",
+                                   "contact": "11 99999-0000"}
     assert [f["question"] for f in content["faqs"]] == ["Aceita cartão?", "Tem rodízio?"]
     assert all(uuid.UUID(f["key"]) for f in content["faqs"])
     assert response.json()["changes"] == {"added": 4, "changed": 0, "removed": 0}
@@ -62,9 +64,13 @@ def test_unknown_and_repeated_faq_keys_rejected(admin, people, client_for):
     foreign = put(other, faqs=[faq()]).json()["content"]["faqs"][0]["key"]
 
     assert put(admin, faqs=[faq(key=foreign)]).status_code == 400
-    assert put(admin, faqs=[faq(key=str(uuid.uuid4()))]).status_code == 400
+    unknown = put(admin, faqs=[faq(key=str(uuid.uuid4()))])
+    assert unknown.status_code == 400
+    assert unknown.json() == {"faqs": ["Pergunta desconhecida."]}
     key = put(admin, faqs=[faq()]).json()["content"]["faqs"][0]["key"]
-    assert put(admin, faqs=[faq(key=key), faq(key=key)]).status_code == 400
+    repeated = put(admin, faqs=[faq(key=key), faq(key=key)])
+    assert repeated.status_code == 400
+    assert repeated.json() == {"faqs": ["Há perguntas repetidas."]}
 
 
 @pytest.mark.django_db
@@ -77,5 +83,14 @@ def test_published_knowledge_ignores_draft(admin, tenants):
 
     published = published_knowledge(tenants[0])
 
-    assert published["sections"] == {"location": "Centro"}
+    assert published["sections"] == {**dict.fromkeys(SECTIONS, ""), "location": "Centro"}
     assert [f["question"] for f in published["faqs"]] == ["Aceita cartão?"]
+
+
+@pytest.mark.django_db
+def test_empty_sections_are_not_stored(admin):
+    from apps.configuration.models import KnowledgeSection
+
+    put(admin, {"location": "Centro", "parking": ""})
+
+    assert list(KnowledgeSection.objects.values_list("category", flat=True)) == ["location"]

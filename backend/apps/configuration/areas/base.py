@@ -3,8 +3,6 @@ from dataclasses import asdict, dataclass
 from django.http import Http404
 from rest_framework import serializers
 
-UNKNOWN_KEY = "Item desconhecido."
-
 
 @dataclass(frozen=True)
 class Changes:
@@ -77,10 +75,14 @@ def diff(old: dict | None, new: dict, area: Area) -> Changes:
     )
 
 
-def check_keys(keys: list, known: set, label: str) -> None:
-    """Keys are UUIDs where None means new; each must be unique and already owned by the tenant."""
+def check_keys(keys: list, known: set, repeated: str, unknown: str) -> None:
+    """Keys are UUIDs where None means new; each must be unique and already owned by the tenant.
+
+    `repeated` and `unknown` are the full messages, so each noun gets its own gender and number
+    (e.g. "Há categorias repetidas.", "Item desconhecido.").
+    """
     keys = [key for key in keys if key is not None]
     if len(keys) != len(set(keys)):
-        raise serializers.ValidationError(f"Há {label} repetidos.")
+        raise serializers.ValidationError(repeated)
     if not set(keys) <= known:
-        raise serializers.ValidationError(UNKNOWN_KEY)
+        raise serializers.ValidationError(unknown)

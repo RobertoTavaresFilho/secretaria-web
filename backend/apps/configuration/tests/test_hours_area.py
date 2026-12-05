@@ -166,6 +166,17 @@ def test_two_periods_same_day(admin, people):
 
     assert day.periods == ((time(12), time(15)), (time(19), time(23)))
     assert day.holiday is None
+    assert day.timezone == "America/Sao_Paulo"
+
+
+@pytest.mark.django_db
+def test_effective_hours_carries_restaurant_timezone(admin, people):
+    restaurant = people["admin"].restaurant
+    restaurant.timezone = "America/Manaus"
+    restaurant.save()
+    publish(admin, [FRIDAY_LUNCH])
+
+    assert effective_hours(restaurant, date(2026, 12, 18)).timezone == "America/Manaus"
 
 
 @pytest.mark.django_db

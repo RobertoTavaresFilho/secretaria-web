@@ -61,12 +61,49 @@ def test_invalid_timezone_is_rejected(restaurant):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("role", ["manager", "attendant"])
-def test_profile_permissions(restaurant, role):
+@pytest.mark.parametrize("role,get_status", [("manager", 200), ("attendant", 403)])
+def test_profile_permissions(restaurant, role, get_status):
     client = client_for(restaurant, role)
 
-    assert client.get(URL).status_code == 200
+    assert client.get(URL).status_code == get_status
     assert client.patch(URL, {"phone": "123"}, format="json").status_code == 403
+    restaurant.refresh_from_db()
+    assert restaurant.phone == ""
+
+
+@pytest.mark.django_db
+def test_unauthenticated_profile_requests_rejected(restaurant):
+    client = APIClient()
+
+    assert client.get(URL).status_code in (401, 403)
+    assert client.patch(URL, {"phone": "123"}, format="json").status_code in (401, 403)
+    restaurant.refresh_from_db()
+    assert restaurant.phone == ""
+
+
+@pytest.mark.django_db
+def test_invalid_cnpj_patch_rejected_without_change(restaurant):
+    response = client_for(restaurant, "admin").patch(
+        URL, {"phone": "85 99999-0000", "cnpj": "11.222.333/0001-82"}, format="json")
+
+    assert response.status_code == 400
+    assert response.json() == {"cnpj": ["CNPJ inválido."]}
+    restaurant.refresh_from_db()
+    assert (restaurant.phone, restaurant.cnpj) == ("", "")
+    assert not AuditEvent.objects.filter(action="restaurant.profile_updated").exists()
+
+
+@pytest.mark.django_db
+def test_profile_change_rolls_back_when_audit_fails(restaurant, monkeypatch):
+    client = client_for(restaurant, "admin")
+
+    def broken(**kwargs):
+        raise RuntimeError("audit down")
+
+    monkeypatch.setattr("apps.tenants.api.profile.record_event", broken)
+    with pytest.raises(RuntimeError):
+        client.patch(URL, {"phone": "85 99999-0000"}, format="json")
+
     restaurant.refresh_from_db()
     assert restaurant.phone == ""
 

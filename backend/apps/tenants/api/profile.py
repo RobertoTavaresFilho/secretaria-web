@@ -1,11 +1,12 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
 from apps.audit.services import record_event
-from apps.tenants.permissions import CanManageRestaurantSettings, RestaurantMember
+from apps.tenants.permissions import CanManageRestaurantSettings, CanViewConfiguration
 from apps.tenants.validators import normalize_cnpj, validate_timezone
 
 
@@ -32,10 +33,10 @@ class RestaurantProfileSerializer(serializers.Serializer):
 
 
 class ProfilePermission(BasePermission):
-    """GET for any member, PATCH only for settings managers (denials are audited)."""
+    """GET for admin and manager, PATCH only for settings managers (denials are audited)."""
 
     def has_permission(self, request, view):
-        cls = RestaurantMember if request.method in ("GET", "HEAD", "OPTIONS") \
+        cls = CanViewConfiguration if request.method in ("GET", "HEAD", "OPTIONS") \
             else CanManageRestaurantSettings
         return cls().has_permission(request, view)
 
@@ -48,10 +49,11 @@ def restaurant_profile_view(request):
         serializer = RestaurantProfileSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         changes = serializer.validated_data
-        for field, value in changes.items():
-            setattr(restaurant, field, value)
-        restaurant.save(update_fields=list(changes) or None)
-        record_event(actor=request.user, tenant=restaurant, action="restaurant.profile_updated",
-                     target_type="restaurant", target_id=restaurant.pk,
-                     metadata={"fields": sorted(changes)})
+        with transaction.atomic():
+            for field, value in changes.items():
+                setattr(restaurant, field, value)
+            restaurant.save(update_fields=list(changes) or None)
+            record_event(actor=request.user, tenant=restaurant,
+                         action="restaurant.profile_updated", target_type="restaurant",
+                         target_id=restaurant.pk, metadata={"fields": sorted(changes)})
     return Response(RestaurantProfileSerializer(restaurant).data)

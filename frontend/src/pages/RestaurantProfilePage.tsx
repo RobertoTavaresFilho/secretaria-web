@@ -22,6 +22,28 @@ const FIELD_LABELS: Record<keyof Fields, string> = {
   timezone: "Fuso horário",
 };
 
+/** Brazilian IANA zones with pt-BR labels (the backend accepts any valid IANA zone). */
+const BRAZIL_TIMEZONES: { value: string; label: string }[] = [
+  { value: "America/Sao_Paulo", label: "Brasília (São Paulo)" },
+  { value: "America/Noronha", label: "Fernando de Noronha" },
+  { value: "America/Belem", label: "Belém" },
+  { value: "America/Fortaleza", label: "Fortaleza" },
+  { value: "America/Recife", label: "Recife" },
+  { value: "America/Manaus", label: "Manaus" },
+  { value: "America/Cuiaba", label: "Cuiabá" },
+  { value: "America/Campo_Grande", label: "Campo Grande" },
+  { value: "America/Porto_Velho", label: "Porto Velho" },
+  { value: "America/Boa_Vista", label: "Boa Vista" },
+  { value: "America/Rio_Branco", label: "Rio Branco" },
+];
+
+/** The Brazilian list, plus the saved value when it is outside it, so it is not lost. */
+function timezoneOptions(current: string) {
+  return BRAZIL_TIMEZONES.some((tz) => tz.value === current) || !current
+    ? BRAZIL_TIMEZONES
+    : [...BRAZIL_TIMEZONES, { value: current, label: current }];
+}
+
 function toFields(profile: Profile): Fields {
   return {
     name: profile.name, phone: profile.phone, address: profile.address,
@@ -89,8 +111,17 @@ export function RestaurantProfilePage() {
         {(Object.keys(FIELD_LABELS) as (keyof Fields)[]).map((key) => (
           <div key={key}>
             <label htmlFor={`profile-${key}`}>{FIELD_LABELS[key]}</label>
-            <input id={`profile-${key}`} value={form[key]} disabled={!canEdit || busy}
-              onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+            {key === "timezone" ? (
+              <select id="profile-timezone" value={form.timezone} disabled={!canEdit || busy}
+                onChange={(e) => setForm({ ...form, timezone: e.target.value })}>
+                {timezoneOptions(saved?.timezone ?? form.timezone).map((tz) => (
+                  <option key={tz.value} value={tz.value}>{tz.label}</option>
+                ))}
+              </select>
+            ) : (
+              <input id={`profile-${key}`} value={form[key]} disabled={!canEdit || busy}
+                onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+            )}
           </div>
         ))}
         {canEdit && <button type="submit" disabled={busy}>Salvar</button>}

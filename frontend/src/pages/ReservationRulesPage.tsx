@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useAuth } from "../auth/AuthProvider";
+import { AreaFrame } from "../config/AreaFrame";
+import { DraftActions } from "../config/DraftActions";
 import { useAreaActions } from "../config/useAreaActions";
 import { DraftToolbar } from "../config/DraftToolbar";
 import type { RulesContent } from "../config/types";
@@ -46,28 +48,8 @@ export function ReservationRulesPage() {
     void run(area.publish, "Não foi possível publicar.", "Regras de reserva publicadas.");
   }
 
-  if (area.loading) return <p className="muted" aria-busy="true">Carregando…</p>;
-  if (area.error) {
-    return (
-      <p role="alert" className="error">
-        {area.error}{" "}
-        <button type="button" className="link" onClick={() => void area.reload()}>Tentar novamente</button>
-      </p>
-    );
-  }
-
   return (
-    <section className="card">
-      <h2>Regras de reserva</h2>
-      {area.version && <p className="muted">Versão publicada: {area.version.number}</p>}
-      {notice && <p role="status" className="success">{notice}</p>}
-      {area.refreshError && (
-        <p role="alert" className="error">
-          {area.refreshError}{" "}
-          <button type="button" className="link" onClick={() => void area.reload()}>Tentar novamente</button>
-        </p>
-      )}
-
+    <AreaFrame title="Regras de reserva" area={area} notice={notice}>
       {draft && values ? (
         <>
           {draft.warnings.map((warning) => <p key={warning} className="warning">{warning}</p>)}
@@ -89,16 +71,11 @@ export function ReservationRulesPage() {
           {area.published ? <PublishedRules content={area.published} /> : (
             <p className="muted">Nenhuma regra publicada ainda.</p>
           )}
-          {errors.length > 0 && (
-            <div role="alert" className="error">{errors.map((e) => <p key={e}>{e}</p>)}</div>
-          )}
-          {isAdmin && (
-            <button type="button" disabled={busy}
-              onClick={() => void run(area.startDraft, "Não foi possível iniciar o rascunho.")}>Editar</button>
-          )}
+          <DraftActions isAdmin={isAdmin} busy={busy} errors={errors}
+            onEdit={() => void run(area.startDraft, "Não foi possível iniciar o rascunho.")} />
         </>
       )}
       {isAdmin && <VersionHistory<RulesContent> area="reservation-rules" render={(c) => <PublishedRules content={c} />} />}
-    </section>
+    </AreaFrame>
   );
 }
