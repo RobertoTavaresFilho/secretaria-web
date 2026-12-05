@@ -46,7 +46,8 @@ def test_get_without_connection(people, client_for):
     assert response.status_code == 200
     assert response.json() == {"status": "not_connected", "display_phone": None,
                                "failure_reason": "", "assistant_name": "",
-                               "welcome_message": "", "welcome_configured": False}
+                               "welcome_message": "", "welcome_configured": False,
+                               "timezone": "America/Sao_Paulo"}
     assert client_for(people["admin"]).patch(
         BASE + "settings/", {"assistant_name": "X"}, format="json").status_code == 404
     assert client_for(people["admin"]).post(BASE + "disconnect/").status_code == 404
@@ -180,3 +181,57 @@ def test_mask_phone():
     assert mask_phone("") == "...."
     assert mask_phone(None) == "...."
     assert mask_phone("abc5585912341234") == "...."
+
+
+@pytest.mark.django_db
+def test_overview_includes_restaurant_timezone(people, client_for):
+    restaurant = people["admin"].restaurant
+    restaurant.timezone = "America/Manaus"
+    restaurant.save(update_fields=["timezone"])
+    client = client_for(people["admin"])
+    assert client.get(BASE).json()["timezone"] == "America/Manaus"
+    make_connection(restaurant)
+    assert client.get(BASE).json()["timezone"] == "America/Manaus"
+    patch = client.patch(BASE + "settings/", {"assistant_name": "N"}, format="json")
+    assert patch.json()["timezone"] == "America/Manaus"
+    assert client.post(BASE + "disconnect/").json()["timezone"] == "America/Manaus"
+
+
+@pytest.mark.django_db
+def test_foreign_admin_cannot_see_or_change_other_restaurant_connection(people, client_for):
+    conn = make_connection(people["admin"].restaurant, assistant_name="Bia",
+                           welcome_message="Olá!")
+    client = client_for(people["foreign_admin"])
+
+    overview = client.get(BASE)
+    assert overview.status_code == 200
+    assert overview.json()["status"] == "not_connected"
+    assert overview.json()["assistant_name"] == ""
+    assert overview.json()["display_phone"] is None
+
+    patch = client.patch(BASE + "settings/", {"assistant_name": "Invasor"}, format="json")
+    assert patch.status_code == 404
+    assert client.post(BASE + "disconnect/").status_code == 404
+
+    conn.refresh_from_db()
+    assert conn.status == "active"
+    assert conn.assistant_name == "Bia"
+    assert conn.welcome_message == "Olá!"
+    assert not AuditEvent.objects.filter(
+        action__in=["whatsapp.settings_updated", "whatsapp.disconnected"]).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("page", ["0", "-1", str(10**20), "10001"])
+def test_messages_page_out_of_range_is_clamped_not_500(people, client_for, page):
+    restaurant = people["admin"].restaurant
+    make_connection(restaurant)
+    make_message(restaurant, text="único")
+    response = client_for(people["admin"]).get(BASE + f"messages/?page={page}")
+    assert response.status_code == 200
+    body = response.json()
+    if int(page) < 1:
+        assert [r["text"] for r in body["results"]] == ["único"]
+    else:
+        assert body["results"] == []
+    assert body["next_page"] is None

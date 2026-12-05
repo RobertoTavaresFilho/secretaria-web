@@ -9,6 +9,7 @@ from apps.whatsapp.services import connection as connection_service
 from apps.whatsapp.services import mask_phone
 
 PAGE_SIZE = 30
+MAX_PAGE = 10_000
 NOT_CONNECTED = {"detail": "O WhatsApp ainda não foi conectado."}
 
 
@@ -18,10 +19,12 @@ class SettingsSerializer(serializers.Serializer):
                                             trim_whitespace=False)
 
 
-def _connection_payload(connection):
+def _connection_payload(connection, restaurant):
+    # `timezone` lets the panel show instants in the restaurant's zone, not the browser's.
     if connection is None:
         return {"status": "not_connected", "display_phone": None, "failure_reason": "",
-                "assistant_name": "", "welcome_message": "", "welcome_configured": False}
+                "assistant_name": "", "welcome_message": "", "welcome_configured": False,
+                "timezone": restaurant.timezone}
     return {
         "status": connection.status,
         "display_phone": connection.display_phone or None,
@@ -29,6 +32,7 @@ def _connection_payload(connection):
         "assistant_name": connection.assistant_name,
         "welcome_message": connection.welcome_message,
         "welcome_configured": bool(connection.welcome_message.strip()),
+        "timezone": restaurant.timezone,
     }
 
 
@@ -39,7 +43,7 @@ def _connection_of(request):
 @api_view(["GET"])
 @permission_classes([CanViewConfiguration])
 def overview_view(request):
-    return Response(_connection_payload(_connection_of(request)))
+    return Response(_connection_payload(_connection_of(request), request.user.restaurant))
 
 
 @api_view(["PATCH"])
@@ -58,7 +62,7 @@ def settings_view(request):
         record_event(actor=request.user, tenant=request.user.restaurant,
                      action="whatsapp.settings_updated", target_type="whatsapp_connection",
                      target_id=connection.pk, metadata={"fields": sorted(data)})
-    return Response(_connection_payload(connection))
+    return Response(_connection_payload(connection, request.user.restaurant))
 
 
 @api_view(["POST"])
@@ -71,7 +75,7 @@ def disconnect_view(request):
         return Response({"detail": "O WhatsApp já está desconectado."},
                         status=status.HTTP_400_BAD_REQUEST)
     connection_service.disconnect(connection, request.user)
-    return Response(_connection_payload(connection))
+    return Response(_connection_payload(connection, request.user.restaurant))
 
 
 def _message_payload(message):
@@ -93,7 +97,7 @@ def _message_payload(message):
 @permission_classes([CanViewConfiguration])
 def messages_view(request):
     try:
-        page = max(int(request.query_params.get("page", "1")), 1)
+        page = min(max(int(request.query_params.get("page", "1")), 1), MAX_PAGE)
     except ValueError:
         page = 1
     start = (page - 1) * PAGE_SIZE
@@ -104,5 +108,5 @@ def messages_view(request):
     )
     return Response({
         "results": [_message_payload(m) for m in rows[:PAGE_SIZE]],
-        "next_page": page + 1 if len(rows) > PAGE_SIZE else None,
+        "next_page": page + 1 if len(rows) > PAGE_SIZE and page < MAX_PAGE else None,
     })
