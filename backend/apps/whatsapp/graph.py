@@ -1,0 +1,101 @@
+import uuid
+from typing import Literal
+
+import httpx
+from django.conf import settings
+
+ErrorKind = Literal["temporary", "message", "credential"]
+
+TEMPORARY_CODES = frozenset({1, 2, 4, 80007, 130429, 131000})
+CREDENTIAL_CODES = frozenset({190, 10}) | frozenset(range(200, 300))
+TIMEOUT_SECONDS = 15.0
+
+
+class GraphError(Exception):
+    def __init__(self, kind: ErrorKind, code: int | None = None, detail: str = ""):
+        super().__init__(f"{kind}: {detail}")
+        self.kind = kind
+        self.code = code
+        self.detail = detail
+
+
+def classify_error(http_status: int, code: int | None) -> str:
+    """PROVISIONAL table: to be reviewed against the real Meta API.
+
+    temporary: retry later (5xx, 429, codes 1, 2, 4, 80007, 130429, 131000).
+    credential: token/permission problem (190, 10, 200-299, HTTP 401).
+    message: everything else; when in doubt, the message fails, not the connection.
+    """
+    if http_status >= 500 or http_status == 429 or code in TEMPORARY_CODES:
+        return "temporary"
+    if http_status == 401 or code in CREDENTIAL_CODES:
+        return "credential"
+    return "message"
+
+
+class GraphClient:
+    def __init__(self, token: str, phone_number_id: str, *, http: httpx.Client | None = None):
+        self._token = token
+        self.phone_number_id = phone_number_id
+        self._http = http or httpx.Client(timeout=TIMEOUT_SECONDS)
+
+    def _url(self, path: str) -> str:
+        base = settings.WHATSAPP_GRAPH_BASE.rstrip("/")
+        return f"{base}/{settings.WHATSAPP_GRAPH_VERSION}/{path}"
+
+    def _scrub(self, text: str) -> str:
+        return text.replace(self._token, "[redacted]") if self._token else text
+
+    def _request(self, method: str, path: str, **kwargs) -> dict:
+        try:
+            response = self._http.request(
+                method, self._url(path),
+                headers={"Authorization": f"Bearer {self._token}"}, **kwargs,
+            )
+        except httpx.TransportError as exc:
+            raise GraphError("temporary", None, self._scrub(type(exc).__name__)) from None
+        if response.status_code >= 400:
+            try:
+                error = response.json().get("error", {})
+            except ValueError:
+                error = {}
+            code = error.get("code") if isinstance(error, dict) else None
+            code = code if isinstance(code, int) else None
+            message = error.get("message", "") if isinstance(error, dict) else ""
+            detail = self._scrub(str(message) or f"HTTP {response.status_code}")[:300]
+            raise GraphError(classify_error(response.status_code, code), code, detail)
+        try:
+            return response.json()
+        except ValueError:
+            raise GraphError("temporary", None, "Resposta inválida da Meta.") from None
+
+    def get_phone_number(self) -> dict:
+        return self._request("GET", self.phone_number_id)
+
+    def send_text(self, to: str, body: str) -> str:
+        data = self._request("POST", f"{self.phone_number_id}/messages", json={
+            "messaging_product": "whatsapp", "to": to, "type": "text", "text": {"body": body},
+        })
+        try:
+            return data["messages"][0]["id"]
+        except (KeyError, IndexError, TypeError):
+            raise GraphError("temporary", None, "Resposta inválida da Meta.") from None
+
+
+class FakeGraphClient:
+    sent: list[tuple[str, str]] = []
+
+    def __init__(self, token: str, phone_number_id: str, **kwargs):
+        self.phone_number_id = phone_number_id
+
+    def get_phone_number(self) -> dict:
+        return {"id": self.phone_number_id}
+
+    def send_text(self, to: str, body: str) -> str:
+        FakeGraphClient.sent.append((to, body))
+        return f"wamid.fake-{uuid.uuid4()}"
+
+
+def get_graph_client(connection) -> GraphClient | FakeGraphClient:
+    cls = FakeGraphClient if settings.WHATSAPP_FAKE_GRAPH else GraphClient
+    return cls(connection.get_token(), connection.phone_number_id)
