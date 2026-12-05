@@ -25,9 +25,10 @@ class ModelTurn:
 
 
 class AssistantUnavailable(Exception):
-    def __init__(self, code: str):
+    def __init__(self, code: str, request_id: str = ""):
         super().__init__(code)
         self.code = code
+        self.request_id = request_id or ""
 
 
 def _turn_from_response(response) -> ModelTurn:
@@ -44,23 +45,30 @@ def _turn_from_response(response) -> ModelTurn:
                      request_id=getattr(response, "_request_id", "") or "")
 
 
+def _request_id(exc) -> str:
+    value = getattr(exc, "request_id", None)
+    return value if isinstance(value, str) else ""
+
+
 class AnthropicAssistantClient:
-    def create(self, *, system, tools, messages) -> ModelTurn:
+    def create(self, *, system, tools, messages, timeout=None) -> ModelTurn:
+        timeout = settings.ASSISTANT_REQUEST_TIMEOUT if timeout is None else min(
+            timeout, settings.ASSISTANT_REQUEST_TIMEOUT)
         client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY,
-                                     timeout=settings.ASSISTANT_REQUEST_TIMEOUT, max_retries=2)
+                                     timeout=timeout, max_retries=2)
         try:
             response = client.beta.messages.create(
                 model=settings.ASSISTANT_MODEL, max_tokens=MAX_TOKENS, system=system,
                 tools=tools, messages=messages, betas=BETAS, fallbacks="default",
                 output_config={"effort": "low"})
         except anthropic.APITimeoutError as exc:
-            raise AssistantUnavailable("timeout") from exc
+            raise AssistantUnavailable("timeout", _request_id(exc)) from exc
         except anthropic.RateLimitError as exc:
-            raise AssistantUnavailable("rate_limited") from exc
+            raise AssistantUnavailable("rate_limited", _request_id(exc)) from exc
         except anthropic.APIConnectionError as exc:
-            raise AssistantUnavailable("connection") from exc
+            raise AssistantUnavailable("connection", _request_id(exc)) from exc
         except anthropic.APIStatusError as exc:
-            raise AssistantUnavailable("api_error") from exc
+            raise AssistantUnavailable("api_error", _request_id(exc)) from exc
         return _turn_from_response(response)
 
 
@@ -71,7 +79,7 @@ class FakeAssistantClient:
         self.script = script
         self.calls: list[list[dict]] = []
 
-    def create(self, *, system, tools, messages) -> ModelTurn:
+    def create(self, *, system, tools, messages, timeout=None) -> ModelTurn:
         self.calls.append(copy.deepcopy(messages))
         if self.script is None:
             return self._default(messages)

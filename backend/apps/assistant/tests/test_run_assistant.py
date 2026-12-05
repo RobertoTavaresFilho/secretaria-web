@@ -291,3 +291,95 @@ def test_anthropic_errors_map_to_unavailable(monkeypatch, settings):
         with pytest.raises(AssistantUnavailable) as caught:
             AnthropicAssistantClient().create(system=[], tools=[], messages=[])
         assert caught.value.code == code
+
+
+def test_same_trigger_twice_sends_one_message(ctx):
+    msg = inbound(ctx)
+    first, _ = run(ctx, msg, [text_turn("Uma vez.")])
+    second = services.run_assistant(ctx.conversation.pk, msg.pk,
+                                    client=FakeAssistantClient([text_turn("Duas vezes.")]))
+    assert first.outcome == "answered"
+    assert second.outcome == "skipped" and second.error_code == "duplicate"
+    assert outbound_texts(ctx) == ["Uma vez."]
+
+
+def test_newer_inbound_during_model_call_drops_reply(ctx):
+    msg = inbound(ctx)
+
+    def script(messages):
+        inbound(ctx, "chegou depois")
+        return text_turn("Velha.")
+
+    result, _ = run(ctx, msg, script)
+    assert result.outcome == "skipped"
+    assert outbound_texts(ctx) == []
+
+
+def test_fallback_handoff_failure_still_records_run(ctx, monkeypatch):
+    msg = inbound(ctx)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("db down " + SECRET)
+
+    monkeypatch.setattr(services.conversations, "hand_off", boom)
+    result, _ = run(ctx, msg, [AssistantUnavailable("api_error", "req_x")])
+    assert result.outcome == "failed" and result.error_code == "api_error"
+    assert result.request_id == "req_x"
+
+
+def test_two_tool_uses_in_one_round_return_one_user_message(ctx):
+    msg = inbound(ctx)
+    blocks = [{"type": "tool_use", "id": "a", "name": "consultar_horarios",
+               "input": {"data": "2026-12-06"}},
+              {"type": "tool_use", "id": "b", "name": "consultar_horarios",
+               "input": {"data": "2026-12-07"}}]
+    turn = client_module.ModelTurn(content=blocks, stop_reason="tool_use", tool_uses=[
+        ("a", "consultar_horarios", {"data": "2026-12-06"}),
+        ("b", "consultar_horarios", {"data": "2026-12-07"})])
+    result, fake = run(ctx, msg, [turn, text_turn("ok")])
+    assert result.outcome == "answered" and len(result.tool_calls) == 2
+    last = fake.calls[1][-1]
+    assert last["role"] == "user"
+    assert [r["tool_use_id"] for r in last["content"]] == ["a", "b"]
+
+
+def test_pause_turn_counts_as_a_round(ctx):
+    msg = inbound(ctx)
+    paused = client_module.ModelTurn(content=[{"type": "text", "text": "..."}],
+                                     stop_reason="pause_turn")
+    result, fake = run(ctx, msg, [paused, text_turn("Pronto.")])
+    assert result.outcome == "answered"
+    assert fake.calls[1][-1] == {"role": "assistant", "content": paused.content}
+
+
+def test_handoff_false_is_skipped(ctx, monkeypatch):
+    msg = inbound(ctx)
+    monkeypatch.setattr(services.conversations, "hand_off", lambda *a, **k: False)
+    result, _ = run(ctx, msg, [tool_turn("encaminhar_atendimento", {"motivo": "Outro assunto"})])
+    assert result.outcome == "skipped" and result.handoff_reason == ""
+
+
+def test_deadline_exceeded_hands_off_and_passes_remaining_timeout(ctx, settings):
+    msg = inbound(ctx)
+    seen = []
+
+    def script(messages):
+        return tool_turn("consultar_horarios", {"data": "2026-12-06"})
+
+    class Recording(FakeAssistantClient):
+        def create(self, *, system, tools, messages, timeout=None):
+            seen.append(timeout)
+            return super().create(system=system, tools=tools, messages=messages)
+
+    settings.ASSISTANT_DEADLINE_SECONDS = 0
+    fake = Recording(script)
+    result = services.run_assistant(ctx.conversation.pk, msg.pk, client=fake)
+    assert result.outcome == "failed" and result.error_code == "deadline" and seen == []
+
+    settings.ASSISTANT_DEADLINE_SECONDS = 60
+    msg2 = inbound(ctx)
+    Recording([text_turn("ok")])
+    Conversation.objects.filter(pk=ctx.conversation.pk).update(status="automation")
+    fake2 = Recording([text_turn("ok")])
+    services.run_assistant(ctx.conversation.pk, msg2.pk, client=fake2)
+    assert 0 < seen[0] <= 60

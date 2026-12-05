@@ -289,11 +289,18 @@ def hand_off(conversation_id: int, reason: str, notice: str) -> bool:
     return True
 
 
-def deliver_assistant_reply(conversation_id: int, text: str) -> Message | None:
-    """Queue the automatic answer only if the conversation is still in automation."""
+def deliver_assistant_reply(conversation_id: int, text: str,
+                            trigger_message_id: int) -> Message | None:
+    """Queue the automatic answer only if the conversation is still in automation and no
+    newer inbound message arrived (that message's own run answers instead)."""
     with transaction.atomic():
-        conversation = (Conversation.objects.select_for_update().select_related("restaurant")
+        # Lock only the conversation row (never the restaurant): of=("self",).
+        conversation = (Conversation.objects.select_for_update(of=("self",))
                         .filter(pk=conversation_id).first())
         if conversation is None or conversation.status != S.AUTOMATION:
+            return None
+        if Message.objects.filter(conversation_id=conversation_id,
+                                  direction=Message.Direction.INBOUND,
+                                  pk__gt=trigger_message_id).exists():
             return None
         return outbound.queue_text(conversation, text)

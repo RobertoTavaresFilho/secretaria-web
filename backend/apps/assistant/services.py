@@ -75,11 +75,14 @@ def _loop(conversation, connection, client, state) -> tuple[str, str]:
     system = build_system(restaurant, connection)
     messages = build_messages(conversation, now)
     for _ in range(settings.ASSISTANT_MAX_TOOL_ROUNDS + 1):
-        if time.monotonic() > deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise _Failure("deadline")
         try:
-            turn = client.create(system=system, tools=TOOLS, messages=messages)
+            turn = client.create(system=system, tools=TOOLS, messages=messages,
+                                 timeout=remaining)
         except AssistantUnavailable as exc:
+            state["request_id"] = exc.request_id or state["request_id"]
             raise _Failure(exc.code) from exc
         for key, field in (("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"),
                            ("cache_read_tokens", "cache_read_input_tokens"),
@@ -138,7 +141,12 @@ def run_assistant(conversation_id: int, trigger_message_id: int, *, client=None)
     outcome, reason, error = Outcome.SKIPPED, "", ""
     connection = WhatsAppConnection.objects.filter(restaurant=conversation.restaurant).first()
 
-    if not _should_skip(conversation, trigger):
+    duplicate = trigger is not None and AssistantRun.objects.filter(
+        trigger_message=trigger,
+        outcome__in=(Outcome.ANSWERED, Outcome.HANDED_OFF, Outcome.FAILED)).exists()
+    if duplicate:
+        error = "duplicate"
+    elif not _should_skip(conversation, trigger):
         hour_ago = timezone.now() - timedelta(hours=1)
         answered = AssistantRun.objects.filter(conversation=conversation,
                                                outcome=Outcome.ANSWERED,
@@ -152,7 +160,7 @@ def run_assistant(conversation_id: int, trigger_message_id: int, *, client=None)
                 client = client or get_assistant_client()
                 kind, value = _loop(conversation, connection, client, state)
                 if kind == Outcome.ANSWERED:
-                    sent = conversations.deliver_assistant_reply(conversation.pk, value)
+                    sent = conversations.deliver_assistant_reply(conversation.pk, value, trigger.pk)
                     outcome = Outcome.ANSWERED if sent else Outcome.SKIPPED
                 else:
                     moved = conversations.hand_off(conversation.pk, value,
@@ -162,9 +170,15 @@ def run_assistant(conversation_id: int, trigger_message_id: int, *, client=None)
         except Exception as exc:
             error = exc.code if isinstance(exc, _Failure) else "internal"
             if not isinstance(exc, _Failure):
-                logger.exception("Assistant failed conversation=%s", conversation.pk)
-            moved = conversations.hand_off(conversation.pk, FAILURE,
-                                           _notice(conversation, connection, FAILURE))
+                logger.error("Assistant failed conversation=%s (%s)", conversation.pk,
+                             type(exc).__name__)
+            try:
+                moved = conversations.hand_off(conversation.pk, FAILURE,
+                                               _notice(conversation, connection, FAILURE))
+            except Exception as fallback_exc:
+                logger.error("Assistant fallback handoff failed conversation=%s (%s)",
+                             conversation.pk, type(fallback_exc).__name__)
+                moved = True
             outcome, reason = (Outcome.FAILED, FAILURE) if moved else (Outcome.SKIPPED, "")
 
     run = AssistantRun.objects.create(
