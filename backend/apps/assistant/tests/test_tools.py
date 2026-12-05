@@ -34,10 +34,18 @@ def test_consultar_horarios_returns_effective_periods(restaurant):
 
     holiday = run(restaurant, "consultar_horarios", {"data": "2026-12-25"})
     assert holiday.result["feriado"] == "Natal"
+    assert holiday.result["tipo_feriado"] == "feriado"
+    assert weekly.result["tipo_feriado"] is None
 
 
-@pytest.mark.parametrize("value", ["amanhã", "2026-13-40", "", None, 5, "2026-12-04",
-                                   "2027-03-01"])
+@pytest.mark.parametrize("day,error", [("2026-12-05", False), ("2027-02-03", False),
+                                       ("2027-02-04", True)])
+def test_consultar_horarios_boundaries(restaurant, day, error):
+    assert run(restaurant, "consultar_horarios", {"data": day}).is_error is error
+
+
+@pytest.mark.parametrize("value", ["amanhã", "2026-1-5", "2026-12-5", "2026-13-40", "", None, 5,
+                                   "2026-12-04", "2027-03-01"])
 def test_consultar_horarios_rejects_bad_or_far_dates(restaurant, value):
     outcome = run(restaurant, "consultar_horarios", {"data": value})
     assert outcome.is_error and isinstance(outcome.result["erro"], str)

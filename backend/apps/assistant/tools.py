@@ -55,8 +55,10 @@ def _error(message: str) -> ToolOutcome:
 def _hours(restaurant, tool_input, today: date) -> ToolOutcome:
     raw = tool_input.get("data") if isinstance(tool_input, dict) else None
     try:
+        if not isinstance(raw, str) or len(raw) != 10:
+            raise ValueError
         day = datetime.strptime(raw, "%Y-%m-%d").date()
-    except (TypeError, ValueError):
+    except ValueError:
         return _error("Data inválida. Use o formato AAAA-MM-DD.")
     if day < today:
         return _error("A data já passou. Informe hoje ou uma data futura.")
@@ -70,7 +72,8 @@ def _hours(restaurant, tool_input, today: date) -> ToolOutcome:
     result = {"data": day.isoformat(), "dia_da_semana": WEEKDAYS[day.weekday()],
               "aberto": bool(periods), "periodos": periods,
               "origem": "excecao" if effective.source == "exception" else "semana",
-              "feriado": effective.holiday}
+              "feriado": effective.holiday,
+              "tipo_feriado": effective.holiday_kind}
     return ToolOutcome(result)
 
 

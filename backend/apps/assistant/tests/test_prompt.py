@@ -57,8 +57,13 @@ def test_system_includes_published_menu_hours_rules_and_identity(setup):
     assert data.startswith("<dados_do_restaurante>") and data.endswith("</dados_do_restaurante>")
     assert "R$ 45,90" in data and "Feijoada" in data and "incluido_no_rodizio" in data
     assert "12:00 às 15:00" in data and "Rua das Flores, 10" in data
-    assert "Aceita cartão?" in data and "total_capacity" in data
+    assert "Aceita cartão?" in data and "booking_window_minutes" in data
+    assert "total_capacity" not in data and "max_reservations_per_slot" not in data
+    assert '"dia": "segunda-feira"' in data
+    assert data.index("segunda-feira") < data.index("domingo")
     assert "price_cents" not in data
+    rules = blocks[0]["text"]
+    assert "[funcionário]" in rules and "Contexto atual" in rules and "Primeira resposta" in rules
 
 
 def test_system_without_published_data_says_so(setup):
@@ -164,3 +169,16 @@ def test_context_marks_not_first_answer_and_missing_name(conv):
     conv.customer.save()
     last = prompt.build_messages(conv, NOW)[-1]["content"]
     assert "Primeira resposta: não" in last and "não informado" in last
+
+
+def test_only_unpublished_area_is_reported_missing(setup):
+    restaurant, connection, client = setup
+    publish(client, "menu", MENU)
+    publish(client, "hours", {"weekly": WEEKLY, "exceptions": []})
+    publish(client, "reservation-rules", RULES)
+    blocks = prompt.build_system(restaurant, connection)
+    body = blocks[1]["text"].removeprefix("<dados_do_restaurante>")
+    data = json.loads(body.removesuffix("</dados_do_restaurante>"))
+    assert data["informacoes"] == {"publicado": False}
+    for area in ("cardapio", "horarios", "regras_de_reserva"):
+        assert data[area]["publicado"] is True
