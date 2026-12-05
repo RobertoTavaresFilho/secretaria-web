@@ -99,7 +99,7 @@ export function AppRoutes() {
             element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ConversationsPage /></ProtectedRoute>} />
           <Route path="/conversas/:id"
             element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ConversationPage /></ProtectedRoute>} />
-          <Route path="*"element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </>

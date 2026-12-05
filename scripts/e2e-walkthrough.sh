@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# E0/E1/E2/E3 end-to-end walkthrough against the running Docker Compose stack,
+# E0/E1/E2/E3/E4 end-to-end walkthrough against the running Docker Compose stack,
 # going through the Vite proxy exactly as the browser would.
 set -u
 BASE=http://localhost:5173
@@ -167,6 +167,36 @@ check "beta messages empty" yes "$(call adminB GET /api/whatsapp/messages/ > /de
 check "admin alfa disconnects" 200 "$(call adminA POST /api/whatsapp/disconnect/)"
 check "alfa whatsapp: disconnected, history kept" yes "$(panel_has adminA /api/whatsapp/ '"status":"disconnected"')"
 check "history kept after disconnect" 2 "$(count_msgs)"
+
+echo "== 9. Conversas e atendimento humano (E4)"
+A_ATT=atendente-$RUN@alfa.local
+E4_WA=5511988$((RUN % 1000000)); E4_NAME="Cliente E4 $RUN"
+check "invite attendant" 201 "$(call adminA POST /api/auth/invitations/ "{\"email\":\"$A_ATT\",\"role\":\"attendant\"}")"
+token=$(last_link "/aceitar-convite?token=" | sed 's/.*token=//')
+check "accept attendant invitation" 200 "$(call anon4 POST /api/auth/invitations/accept/ "{\"token\":\"$token\",\"password\":\"$PW\"}")"
+check "attendant login" 200 "$(call att POST /api/auth/login/ "{\"email\":\"$A_ATT\",\"password\":\"$PW\"}")"
+docker compose exec -T -e WHATSAPP_ACCESS_TOKEN=fake backend python manage.py connect_whatsapp   --restaurant "alfa-$RUN" --phone-number-id "pnid2-$RUN" --waba-id "waba2-$RUN" --display-phone "+55 11 3000-0000" > /dev/null 2>&1
+check "connect_whatsapp alfa again" 0 $?
+inbound() { # wamid text -> status
+  webhook "$(printf '{"object":"whatsapp_business_account","entry":[{"id":"waba2-%s","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"display_phone_number":"551130000000","phone_number_id":"pnid2-%s"},"contacts":[{"wa_id":"%s","profile":{"name":"%s"}}],"messages":[{"id":"%s","from":"%s","timestamp":"%s","type":"text","text":{"body":"%s"}}]}}]}]}' "$RUN" "$RUN" "$E4_WA" "$E4_NAME" "$1" "$E4_WA" "$(date +%s)" "$2")"
+}
+check "customer message accepted" 200 "$(inbound "wamid.e4a-$RUN" "Quero falar com uma pessoa")"
+conv_id() { call adminA GET "/api/whatsapp/conversations/?status=$1" > /dev/null; grep -o "\"id\":[0-9]*,\"status\":\"$1\",\"contact\":\"$E4_NAME\"" "$WORK/last" | head -1 | grep -o '"id":[0-9]*' | cut -d: -f2; }
+wait_for "conversation waits for a human" yes panel_has adminA "/api/whatsapp/conversations/?status=waiting_human" "\"contact\":\"$E4_NAME\""
+CID=$(conv_id waiting_human)
+check "conversation id found" yes "$([ -n "$CID" ] && echo yes || echo no)"
+check "counts.waiting_human >= 1" yes "$(call adminA GET /api/whatsapp/conversations/ > /dev/null; n=$(grep -o '"waiting_human":[0-9]*' "$WORK/last" | cut -d: -f2); [ "${n:-0}" -ge 1 ] && echo yes || echo no)"
+check "attendant assumes" 200 "$(call att POST /api/whatsapp/conversations/$CID/assume/)"
+check "manager assume gets 409" 409 "$(call mgr3 POST /api/whatsapp/conversations/$CID/assume/)"
+check "attendant replies" 201 "$(call att POST /api/whatsapp/conversations/$CID/reply/ '{"text":"Ola, aqui e o atendente"}')"
+wait_for "human reply sent" yes panel_has att /api/whatsapp/conversations/$CID/ '"text":"Ola, aqui e o atendente"[^}]*"status":"sent"'
+check "manager transfers to self" 200 "$(call mgr3 POST /api/whatsapp/conversations/$CID/transfer/)"
+check "attendant reply after transfer gets 409" 409 "$(call att POST /api/whatsapp/conversations/$CID/reply/ '{"text":"Ainda aqui?"}')"
+check "manager closes" 200 "$(call mgr3 POST /api/whatsapp/conversations/$CID/close/)"
+check "customer writes again" 200 "$(inbound "wamid.e4b-$RUN" "Mais uma duvida")"
+wait_for "closed conversation returns to waiting_human" yes panel_has adminA "/api/whatsapp/conversations/?status=waiting_human" "\"contact\":\"$E4_NAME\""
+check "beta admin gets 404 on alfa conversation" 404 "$(call adminB GET /api/whatsapp/conversations/$CID/)"
+check "beta conversation list has no alfa contact" 0 "$(call adminB GET /api/whatsapp/conversations/ > /dev/null; grep -c "$E4_NAME" "$WORK/last")"
 
 rm -rf "$WORK"
 echo "== RESULT: $FAILS failure(s)"
