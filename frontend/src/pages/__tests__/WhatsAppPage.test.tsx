@@ -210,7 +210,8 @@ describe("Tela WhatsApp", () => {
     const calls = mockApi({ "GET /api/auth/me/": { body: attendantUser } });
     renderApp("/whatsapp");
     expect(await screen.findByRole("heading", { name: "Acesso restrito" })).toBeInTheDocument();
-    expect(calls.some((c) => c.path.startsWith("/api/whatsapp"))).toBe(false);
+    // The nav counter legitimately polls conversations; the WhatsApp settings screen must not load.
+    expect(calls.some((c) => c.path.startsWith("/api/whatsapp") && !c.path.startsWith("/api/whatsapp/conversations"))).toBe(false);
   });
 
   it("shows a link to the screen in the navigation for manager", async () => {
