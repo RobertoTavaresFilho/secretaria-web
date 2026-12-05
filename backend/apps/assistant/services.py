@@ -69,7 +69,15 @@ def _should_skip(conversation, trigger) -> bool:
 
 
 def _notice(conversation, connection, reason: str) -> str:
-    notice = texts.NOTICES[reason]
+    return with_intro(conversation, connection, texts.NOTICES[reason])
+
+
+def media_notice(conversation, connection, kind: str) -> str:
+    return with_intro(conversation, connection, texts.MEDIA_NOTICES[kind])
+
+
+def with_intro(conversation, connection, notice: str) -> str:
+    """Prefix the presentation when no automatic message was sent in this conversation yet."""
     spoke = Message.objects.filter(conversation=conversation,
                                    direction=Message.Direction.OUTBOUND,
                                    sent_by__isnull=True).exclude(

@@ -152,8 +152,8 @@ def _process_message(restaurant, message: dict, contact: dict) -> None:
         conversation.last_inbound_at = received_at
         conversation.save(update_fields=["last_inbound_at"])
 
-    # Hand-off to the human queue (automation/closed -> waiting_human). The welcome below is
-    # still queued: an automatic message is only held back once a person takes over.
+    # Route: hand-off to the human queue (E4) or to the assistant when it is active. The E3
+    # welcome below is skipped when the assistant is active (its first message introduces it).
     conversations.route_inbound(conversation, inbound_message)
 
     connection = WhatsAppConnection.objects.filter(restaurant=restaurant).first()
@@ -166,7 +166,9 @@ def _process_message(restaurant, message: dict, contact: dict) -> None:
         record_event(actor=None, tenant=restaurant, action="whatsapp.activated",
                      target_type="whatsapp_connection", target_id=connection.pk)
 
-    if created and connection.welcome_message.strip():
+    from apps.assistant.availability import assistant_active
+
+    if created and connection.welcome_message.strip() and not assistant_active(restaurant):
         try:
             with transaction.atomic():
                 outbound.queue_text(conversation, connection.welcome_message, is_welcome=True)
