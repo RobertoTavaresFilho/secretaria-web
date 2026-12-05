@@ -1,3 +1,5 @@
+import type { WhatsAppMessage } from "../whatsapp/types";
+
 export type ConversationStatus = "automation" | "waiting_human" | "human" | "closed";
 
 export interface ConversationItem {
@@ -24,6 +26,27 @@ export interface ConversationsPage {
   next_page: number | null;
   counts: ConversationCounts;
 }
+
+export const STATUS_LABELS: Record<ConversationStatus, string> = {
+  automation: "Automação ativa",
+  waiting_human: "Aguardando atendimento",
+  human: "Em atendimento",
+  closed: "Concluída",
+};
+
+export interface ConversationMessage extends WhatsAppMessage {
+  sent_by_name: string;
+}
+
+export interface ConversationDetail extends ConversationItem {
+  messages: ConversationMessage[];
+  older_page: number | null;
+  window_open: boolean;
+  timezone: string;
+  can: { assume: boolean; transfer: boolean; close: boolean; return: boolean; reply: boolean };
+}
+
+export type ConversationAction = "assume" | "transfer" | "close" | "return";
 
 export const TABS: { status: ConversationStatus; label: string }[] = [
   { status: "waiting_human", label: "Aguardando atendimento" },

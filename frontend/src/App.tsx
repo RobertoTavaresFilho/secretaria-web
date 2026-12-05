@@ -6,6 +6,7 @@ import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { EmployeesPage } from "./pages/EmployeesPage";
 import { HoursPage } from "./pages/HoursPage";
 import { KnowledgePage } from "./pages/KnowledgePage";
+import { ConversationPage } from "./pages/ConversationPage";
 import { ConversationsPage } from "./pages/ConversationsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MenuPage } from "./pages/MenuPage";
@@ -96,7 +97,9 @@ export function AppRoutes() {
             element={<ProtectedRoute role={["admin", "manager"]}><WhatsAppPage /></ProtectedRoute>} />
           <Route path="/conversas"
             element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ConversationsPage /></ProtectedRoute>} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="/conversas/:id"
+            element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ConversationPage /></ProtectedRoute>} />
+          <Route path="*"element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </>
