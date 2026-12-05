@@ -272,3 +272,28 @@ def sweep_inactive(now=None) -> dict:
         except Exception:
             logger.exception("Sweep failed for conversation id=%s", pk)
     return {"alerted": alerted, "returned": returned}
+
+
+def hand_off(conversation_id: int, reason: str, notice: str) -> bool:
+    """Automation gives up: move to the queue and tell the customer. False if not in automation."""
+    with transaction.atomic():
+        changed = Conversation.objects.filter(pk=conversation_id, status=S.AUTOMATION).update(
+            status=S.WAITING_HUMAN, handoff_reason=reason, waiting_since=timezone.now(),
+            alert_level=0, assigned_to=None)
+        if not changed:
+            return False
+        conversation = Conversation.objects.select_related("restaurant").get(pk=conversation_id)
+        _record(conversation, Kind.HANDOFF, None, S.AUTOMATION, S.WAITING_HUMAN, reason=reason,
+                reason_code=reason)
+        outbound.queue_text(conversation, notice)
+    return True
+
+
+def deliver_assistant_reply(conversation_id: int, text: str) -> Message | None:
+    """Queue the automatic answer only if the conversation is still in automation."""
+    with transaction.atomic():
+        conversation = (Conversation.objects.select_for_update().select_related("restaurant")
+                        .filter(pk=conversation_id).first())
+        if conversation is None or conversation.status != S.AUTOMATION:
+            return None
+        return outbound.queue_text(conversation, text)

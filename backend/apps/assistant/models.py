@@ -32,3 +32,7 @@ class AssistantRun(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = TenantScopedQuerySet.as_manager()
+
+    class Meta:
+        indexes = [models.Index(fields=["conversation", "outcome", "created_at"],
+                                name="assistantrun_rate_idx")]
