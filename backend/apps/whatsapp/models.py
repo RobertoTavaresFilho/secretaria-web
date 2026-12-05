@@ -52,6 +52,9 @@ class Customer(models.Model):
 class Conversation(models.Model):
     class Status(models.TextChoices):
         AUTOMATION = "automation", "Automação ativa"
+        WAITING_HUMAN = "waiting_human", "Aguardando atendimento"
+        HUMAN = "human", "Em atendimento"
+        CLOSED = "closed", "Concluída"
 
     restaurant = models.ForeignKey("tenants.Restaurant", on_delete=models.CASCADE,
                                    related_name="+")
@@ -59,6 +62,38 @@ class Conversation(models.Model):
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.AUTOMATION)
     created_at = models.DateTimeField(auto_now_add=True)
     last_inbound_at = models.DateTimeField(null=True, blank=True)
+    assigned_to = models.ForeignKey("identity.User", null=True, blank=True,
+                                    on_delete=models.SET_NULL, related_name="+")
+    handoff_reason = models.CharField(max_length=120, blank=True)
+    waiting_since = models.DateTimeField(null=True, blank=True)
+    assigned_at = models.DateTimeField(null=True, blank=True)
+    last_human_activity_at = models.DateTimeField(null=True, blank=True)
+    alert_level = models.PositiveSmallIntegerField(default=0)
+
+    objects = TenantScopedQuerySet.as_manager()
+
+
+class ConversationEvent(models.Model):
+    class Kind(models.TextChoices):
+        HANDOFF = "handoff", "Encaminhada"
+        ASSIGNED = "assigned", "Assumida"
+        TRANSFERRED = "transferred", "Transferida"
+        CLOSED = "closed", "Concluída"
+        RETURNED = "returned", "Devolvida"
+        AUTO_RETURNED = "auto_returned", "Devolvida automaticamente"
+        ALERT = "alert", "Alerta"
+
+    restaurant = models.ForeignKey("tenants.Restaurant", on_delete=models.CASCADE,
+                                   related_name="+")
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE,
+                                     related_name="events")
+    actor = models.ForeignKey("identity.User", null=True, blank=True,
+                              on_delete=models.SET_NULL, related_name="+")
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    from_status = models.CharField(max_length=16, blank=True)
+    to_status = models.CharField(max_length=16, blank=True)
+    reason = models.CharField(max_length=120, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
 
     objects = TenantScopedQuerySet.as_manager()
 
@@ -85,6 +120,7 @@ class Message(models.Model):
         READ = "read", "Lida"
         FAILED = "failed", "Falhou"
         NOT_SENT_WINDOW = "not_sent_window", "Não enviada (fora da janela de 24h)"
+        CANCELLED = "cancelled", "Cancelada: atendimento humano"
 
     restaurant = models.ForeignKey("tenants.Restaurant", on_delete=models.CASCADE,
                                    related_name="+")
@@ -101,6 +137,8 @@ class Message(models.Model):
     attempts = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     sent_at = models.DateTimeField(null=True, blank=True)
+    sent_by = models.ForeignKey("identity.User", null=True, blank=True,
+                                on_delete=models.SET_NULL, related_name="+")
 
     objects = TenantScopedQuerySet.as_manager()
 

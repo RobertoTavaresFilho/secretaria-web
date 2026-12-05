@@ -19,6 +19,9 @@ METADATA_ALLOWLIST = frozenset({
     "removed",
     "reason",
     "reconnect",
+    "from_status",
+    "to_status",
+    "reason_code",
 })
 
 
