@@ -155,10 +155,12 @@ ASSISTANT_DEADLINE_SECONDS = 60
 ASSISTANT_MAX_REPLY_CHARS = 1000
 ASSISTANT_RATE_LIMIT_PER_HOUR = 20
 TRANSCRIPTION_MAX_SECONDS = 120
-WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
+WHISPER_MODEL = os.environ.get("WHISPER_MODEL") or "small"
+WHISPER_DOWNLOAD_ROOT = os.environ.get("WHISPER_DOWNLOAD_ROOT") or None
 
 CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 CELERY_TASK_ACKS_LATE = True
+CELERY_TASK_ROUTES = {"apps.assistant.tasks.transcribe_message": {"queue": "transcription"}}
 CELERY_BEAT_SCHEDULE = {
     "whatsapp-requeue-stale": {
         "task": "apps.whatsapp.tasks.requeue_stale",

@@ -14,6 +14,8 @@ from apps.assistant.client import AssistantUnavailable, get_assistant_client
 from apps.assistant.models import AssistantRun
 from apps.assistant.prompt import EXCLUDED_STATUSES, build_messages, build_system
 from apps.assistant.tools import TOOLS, execute_tool
+from apps.assistant.transcription import TranscriptionFailed, get_transcriber
+from apps.whatsapp.graph import GraphError, get_graph_client
 from apps.whatsapp.models import Conversation, Message, WhatsAppConnection
 from apps.whatsapp.services import conversations, outbound
 
@@ -40,6 +42,17 @@ def schedule_answer(conversation_id: int, trigger_message_id: int) -> None:
     except Exception as exc:
         logger.warning("Could not schedule assistant answer conversation=%s message=%s (%s)",
                        conversation_id, trigger_message_id, type(exc).__name__)
+
+
+def schedule_transcription(message_id: int) -> None:
+    """Queue the audio transcription. Never raises (runs after commit); logs only ids."""
+    from apps.assistant.tasks import transcribe_message
+
+    try:
+        transcribe_message.apply_async(args=[message_id])
+    except Exception as exc:
+        logger.warning("Could not schedule transcription message=%s (%s)", message_id,
+                       type(exc).__name__)
 
 
 def _should_skip(conversation, trigger) -> bool:
@@ -192,3 +205,48 @@ def run_assistant(conversation_id: int, trigger_message_id: int, *, client=None)
     logger.info("Assistant run=%s conversation=%s outcome=%s error=%s", run.pk, conversation.pk,
                 outcome, error)
     return run
+
+
+AUDIO = "Áudio sem transcrição"
+
+
+def transcribe(message_id: int, *, transcriber=None) -> bool:
+    """Download, transcribe and store the audio text. In automation with the assistant active:
+    success schedules the answer, failure hands off. Never logs content."""
+    message = (Message.objects.select_related("conversation__restaurant")
+               .filter(pk=message_id, kind=Message.Kind.AUDIO).first())
+    if message is None or not message.media_id:
+        return False
+    conversation = message.conversation
+    connection = WhatsAppConnection.objects.filter(restaurant=conversation.restaurant).first()
+    code = ""
+    try:
+        if connection is None:
+            raise TranscriptionFailed("download")
+        client = get_graph_client(connection)
+        try:
+            audio = client.download_media(message.media_id)
+        except GraphError as exc:
+            raise TranscriptionFailed("download") from exc
+        finally:
+            client.close()
+        text = (transcriber or get_transcriber()).transcribe(audio)
+        del audio
+    except TranscriptionFailed as exc:
+        code = exc.code
+    except Exception as exc:
+        logger.error("Transcription crashed message=%s (%s)", message_id, type(exc).__name__)
+        code = "engine"
+    if not code:
+        Message.objects.filter(pk=message.pk).update(transcript=text)
+    logger.info("Transcription message=%s conversation=%s result=%s", message.pk,
+                conversation.pk, code or "ok")
+    conversation.refresh_from_db(fields=["status"])
+    if conversation.status != Conversation.Status.AUTOMATION or not assistant_active(
+            conversation.restaurant):
+        return not code
+    if not code:
+        schedule_answer(conversation.pk, message.pk)
+        return True
+    conversations.hand_off(conversation.pk, AUDIO, _notice(conversation, connection, AUDIO))
+    return False
