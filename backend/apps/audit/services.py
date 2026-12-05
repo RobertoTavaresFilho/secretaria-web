@@ -11,6 +11,12 @@ METADATA_ALLOWLIST = frozenset({
     "permission",
     "method",
     "sessions_revoked",
+    "area",
+    "number",
+    "previous_number",
+    "added",
+    "changed",
+    "removed",
 })
 
 

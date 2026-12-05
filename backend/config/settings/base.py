@@ -16,6 +16,7 @@ INSTALLED_APPS = [
     "apps.tenants.apps.TenantsConfig",
     "apps.identity.apps.IdentityConfig",
     "apps.audit.apps.AuditConfig",
+    "apps.configuration.apps.ConfigurationConfig",
 ]
 AUTH_USER_MODEL = "identity.User"
 REST_FRAMEWORK = {
