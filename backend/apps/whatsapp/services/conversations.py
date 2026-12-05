@@ -58,6 +58,21 @@ def _locked(conversation_id, user) -> Conversation:
             .get(pk=conversation_id, restaurant_id=user.restaurant_id))
 
 
+def permissions_for(conversation, user) -> dict:
+    """What `user` may do with `conversation` right now; mirrors the service rules below."""
+    is_manager = user.role in MANAGERS
+    status = conversation.status
+    owner = status == S.HUMAN and conversation.assigned_to_id == user.pk
+    return {
+        "assume": status != S.HUMAN,
+        "transfer": is_manager and status == S.HUMAN and not owner,
+        "close": status == S.HUMAN and (is_manager or owner),
+        "return": ((status == S.HUMAN and (is_manager or owner))
+                   or (status == S.WAITING_HUMAN and is_manager)),
+        "reply": owner,
+    }
+
+
 def route_inbound(conversation, message) -> bool:
     """Decide what to do with an inbound message. Returns True if the state changed.
 
