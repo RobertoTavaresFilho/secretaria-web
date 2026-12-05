@@ -34,49 +34,65 @@ export function ConversationsPage() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const statusRef = useRef(status);
-  statusRef.current = status;
+  const seq = useRef(0);
+  const loadedPages = useRef(1);
 
+  const message = (e: unknown) => (e instanceof ApiError ? e.message : "Não foi possível carregar as conversas.");
+
+  function dedup(rows: ConversationItem[]): ConversationItem[] {
+    const seen = new Set<number>();
+    return rows.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+  }
+
+  // Re-fetches pages 1..loadedPages and replaces the list. A response is dropped when a newer
+  // request (poll, load-more or tab switch) was issued after it.
   const refresh = useCallback(async (forStatus: ConversationStatus) => {
+    const id = ++seq.current;
     try {
-      const data = await fetchConversations(forStatus, 1);
-      if (statusRef.current !== forStatus) return;
-      // Keep rows already loaded beyond page 1 so a poll does not collapse "Carregar mais".
-      setItems((current) => {
-        const fresh = new Set(data.results.map((r) => r.id));
-        const extra = current.filter((r) => !fresh.has(r.id) && r.status === forStatus);
-        return current.length > data.results.length ? [...data.results, ...extra] : data.results;
-      });
-      setNext((current) => (current !== null && current > 2 ? current : data.next_page));
+      let rows: ConversationItem[] = [];
+      let last: number | null = null;
+      for (let page = 1; page <= loadedPages.current; page += 1) {
+        const data = await fetchConversations(forStatus, page);
+        rows = rows.concat(data.results);
+        last = data.next_page;
+      }
+      if (id !== seq.current) return;
+      setItems(dedup(rows));
+      setNext(last);
       setLoaded(true);
       setError(null);
     } catch (e) {
-      if (statusRef.current !== forStatus) return;
-      setError(e instanceof ApiError ? e.message : "Não foi possível carregar as conversas.");
+      if (id === seq.current) setError(message(e));
     }
   }, []);
 
   useEffect(() => {
+    loadedPages.current = 1;
     setItems([]);
     setNext(null);
     setLoaded(false);
+    setError(null);
     void refresh(status);
     const timer = setInterval(() => void refresh(status), POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      seq.current += 1;
+    };
   }, [status, refresh]);
 
   async function loadMore() {
     if (next === null) return;
+    const id = ++seq.current;
+    const page = loadedPages.current + 1;
     setLoadingMore(true);
     try {
-      const data = await fetchConversations(status, next);
-      setItems((current) => {
-        const seen = new Set(current.map((r) => r.id));
-        return [...current, ...data.results.filter((r) => !seen.has(r.id))];
-      });
+      const data = await fetchConversations(status, page);
+      if (id !== seq.current) return;
+      loadedPages.current = page;
+      setItems((current) => dedup([...current, ...data.results]));
       setNext(data.next_page);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Não foi possível carregar as conversas.");
+      if (id === seq.current) setError(message(e));
     } finally {
       setLoadingMore(false);
     }

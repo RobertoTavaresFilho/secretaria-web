@@ -103,17 +103,22 @@ describe("Caixa de entrada", () => {
 
   it("polls every 10 seconds", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const calls = mockApi({
+    const statuses: string[] = [];
+    mockApi({
       ...csrfRoute,
       "GET /api/auth/me/": { body: adminUser },
-      "GET /api/whatsapp/conversations/": { body: { results: [item(1)], next_page: null, counts } },
+      "GET /api/whatsapp/conversations/": (_i, url) => {
+        statuses.push(url.searchParams.get("status") ?? "");
+        return { body: { results: [item(1)], next_page: null, counts } };
+      },
     });
     renderApp("/conversas");
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await screen.findByRole("tab", { name: "Concluídas" }));
     await screen.findByText("Prévia 1");
-    const listCalls = () => calls.filter((c) => c.path === "/api/whatsapp/conversations/").length;
-    const before = listCalls();
+    const closed = () => statuses.filter((s) => s === "closed").length;
+    const before = closed();
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
+    await waitFor(() => expect(closed()).toBeGreaterThan(before));
   });
 
   it("nav shows waiting count for attendant too", async () => {
@@ -129,5 +134,58 @@ describe("Caixa de entrada", () => {
     const link = await within(nav).findByRole("link", { name: /Conversas \(4\)/ });
     expect(link).toHaveTextContent("!");
     expect(link).toHaveAttribute("href", "/conversas");
+  });
+
+  it("poll refetches loaded pages, keeps Carregar mais hidden after the last page and drops moved rows", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let moved = false;
+    const pages: number[] = [];
+    mockApi({
+      ...csrfRoute,
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/conversations/": (_i, url) => {
+        const page = Number(url.searchParams.get("page"));
+        pages.push(page);
+        if (page === 2) return { body: { results: moved ? [] : [item(2)], next_page: null, counts } };
+        return { body: { results: [item(1)], next_page: moved ? null : 2, counts } };
+      },
+    });
+    renderApp("/conversas");
+    await screen.findByText("Prévia 1");
+    await user.click(screen.getByRole("button", { name: "Carregar mais" }));
+    await screen.findByText("Prévia 2");
+    expect(screen.queryByRole("button", { name: "Carregar mais" })).not.toBeInTheDocument();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await waitFor(() => expect(pages.filter((p) => p === 2).length).toBeGreaterThan(1));
+    expect(screen.queryByRole("button", { name: "Carregar mais" })).not.toBeInTheDocument();
+
+    moved = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await waitFor(() => expect(screen.queryByText("Prévia 2")).not.toBeInTheDocument());
+    expect(screen.getByText("Prévia 1")).toBeInTheDocument();
+  });
+
+  it("clears the error and the list on tab switch", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      ...csrfRoute,
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/whatsapp/conversations/": (_i, url) => {
+        const status = url.searchParams.get("status");
+        if (status === "human") return { body: { results: [item(7, { status: "human", assigned_to: { id: 3, name: "Téo" } })], next_page: null, counts } };
+        if (url.searchParams.get("page") === "2") return { status: 500, body: { detail: "Falha" } };
+        return { body: { results: [item(1)], next_page: 2, counts } };
+      },
+    });
+    renderApp("/conversas");
+    await screen.findByText("Prévia 1");
+    await user.click(screen.getByRole("button", { name: "Carregar mais" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Falha");
+    await user.click(screen.getByRole("tab", { name: "Em atendimento" }));
+    expect(await screen.findByText("Com Téo")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("Prévia 1")).not.toBeInTheDocument();
   });
 });
