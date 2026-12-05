@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import transaction
 from django.utils import timezone
 
@@ -26,6 +28,11 @@ REPLY_BLANK = "Escreva uma mensagem."
 REPLY_TOO_LONG = f"A mensagem pode ter no máximo {MAX_REPLY_LENGTH} caracteres."
 REPLY_OUTSIDE_WINDOW = ("Fora da janela de 24h do WhatsApp: só é possível responder depois que "
                         "o cliente mandar uma nova mensagem.")
+
+ALERT_OWNER_AFTER = timedelta(minutes=30)
+ALERT_ALL_AFTER = timedelta(minutes=60)
+AUTO_RETURN_AFTER = timedelta(hours=2)
+ALERT_REASONS = {1: "30 min sem atividade", 2: "60 min sem atividade"}
 
 
 class ConversationConflict(Exception):
@@ -171,3 +178,54 @@ def queue_human_reply(conversation_id, user, text) -> Message:
         record_event(actor=user, tenant=conversation.restaurant, action="conversation.replied",
                      target_type="conversation", target_id=conversation.pk)
     return message
+
+
+def auto_return(conversation_id, seen_activity) -> bool:
+    """Give an idle conversation back to automation. Returns True if it did.
+
+    Conditional on the activity value the sweep read: a reply, assumption or transfer that
+    lands in between changes last_human_activity_at, and then nothing is returned (the reply
+    wins). If the return wins, the late reply gets ConversationConflict(REPLY_NOT_ASSIGNED).
+    """
+    with transaction.atomic():
+        changed = Conversation.objects.filter(
+            pk=conversation_id, status=S.HUMAN, last_human_activity_at=seen_activity,
+        ).update(status=S.AUTOMATION, assigned_to=None, alert_level=0, waiting_since=None,
+                 handoff_reason="")
+        if not changed:
+            return False
+        conversation = Conversation.objects.get(pk=conversation_id)
+        _record(conversation, Kind.AUTO_RETURNED, None, S.HUMAN, S.AUTOMATION)
+    return True
+
+
+def raise_alert(conversation_id, seen_activity, level) -> bool:
+    """Raise the alert level of an idle conversation, conditional like auto_return."""
+    with transaction.atomic():
+        changed = Conversation.objects.filter(
+            pk=conversation_id, status=S.HUMAN, last_human_activity_at=seen_activity,
+            alert_level__lt=level,
+        ).update(alert_level=level)
+        if not changed:
+            return False
+        conversation = Conversation.objects.get(pk=conversation_id)
+        _record(conversation, Kind.ALERT, None, S.HUMAN, S.HUMAN, reason=ALERT_REASONS[level])
+    return True
+
+
+def sweep_inactive(now=None) -> dict:
+    """Alert on and return conversations without human activity. Runs every 60 s (beat)."""
+    now = now or timezone.now()
+    alerted = returned = 0
+    idle = (Conversation.objects
+            .filter(status=S.HUMAN, last_human_activity_at__lte=now - ALERT_OWNER_AFTER)
+            .order_by("id").values_list("pk", "last_human_activity_at", "alert_level"))
+    for pk, seen, level in idle.iterator():
+        inactive_for = now - seen
+        if inactive_for >= AUTO_RETURN_AFTER:
+            returned += auto_return(pk, seen)
+        elif inactive_for >= ALERT_ALL_AFTER and level < 2:
+            alerted += raise_alert(pk, seen, 2)
+        elif inactive_for < ALERT_ALL_AFTER and level < 1:
+            alerted += raise_alert(pk, seen, 1)
+    return {"alerted": alerted, "returned": returned}

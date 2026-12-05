@@ -150,4 +150,8 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.whatsapp.tasks.requeue_stale",
         "schedule": 60.0,
     },
+    "whatsapp-sweep-conversations": {
+        "task": "apps.whatsapp.tasks.sweep_conversations",
+        "schedule": 60.0,
+    },
 }

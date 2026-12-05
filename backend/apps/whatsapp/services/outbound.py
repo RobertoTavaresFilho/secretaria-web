@@ -74,6 +74,7 @@ def deliver(message_id: int, *, exhausted: bool = False) -> bool:
     """
     with transaction.atomic():
         # Lock order: message, then conversation (transitions lock only the conversation).
+        # Rule: nothing may lock a conversation and then an existing message (deadlock).
         # of=("self",) keeps the joined conversation/customer rows out of the first lock.
         message = (Message.objects.select_for_update(of=("self",))
                    .select_related("conversation__customer").filter(pk=message_id).first())
