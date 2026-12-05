@@ -21,6 +21,7 @@ class WhatsAppConnection(models.Model):
     failure_reason = models.CharField(max_length=200, blank=True)
     assistant_name = models.CharField(max_length=60, blank=True)
     welcome_message = models.TextField(max_length=1000, blank=True)
+    assistant_enabled = models.BooleanField(default=False)
     activated_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -82,6 +83,7 @@ class ConversationEvent(models.Model):
         RETURNED = "returned", "Devolvida"
         AUTO_RETURNED = "auto_returned", "Devolvida automaticamente"
         ALERT = "alert", "Alerta"
+        REOPENED = "reopened", "Reaberta"
 
     restaurant = models.ForeignKey("tenants.Restaurant", on_delete=models.CASCADE,
                                    related_name="+")
@@ -129,6 +131,7 @@ class Message(models.Model):
     direction = models.CharField(max_length=8, choices=Direction.choices)
     kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.TEXT)
     text = models.TextField(blank=True)
+    transcript = models.TextField(blank=True)
     media_id = models.CharField(max_length=128, blank=True)
     provider_message_id = models.CharField(max_length=128, null=True, blank=True, unique=True)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.RECEIVED)

@@ -36,6 +36,7 @@ PRODUCTION_ENV = {
     "WHATSAPP_VERIFY_TOKEN": "verify-token",
     "WHATSAPP_TOKEN_KEYS": "production-key-not-the-dev-one",
     "WHATSAPP_FAKE_GRAPH": "false",
+    "ASSISTANT_FAKE": "false",
 }
 
 
@@ -133,3 +134,9 @@ def test_production_loads_whatsapp_and_celery_settings(monkeypatch):
     assert production.WHATSAPP_TOKEN_KEYS == ["key-one", "key-two"]
     assert production.WHATSAPP_FAKE_GRAPH is False
     assert production.CELERY_BROKER_URL == "redis://cache:6379/0"
+
+
+@pytest.mark.parametrize("value", ["true", "TRUE", "1"])
+def test_production_rejects_assistant_fake(monkeypatch, value):
+    with pytest.raises(ImproperlyConfigured):
+        load_production(monkeypatch, ASSISTANT_FAKE=value)

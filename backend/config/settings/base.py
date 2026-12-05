@@ -18,6 +18,7 @@ INSTALLED_APPS = [
     "apps.audit.apps.AuditConfig",
     "apps.configuration.apps.ConfigurationConfig",
     "apps.whatsapp.apps.WhatsAppConfig",
+    "apps.assistant.apps.AssistantConfig",
 ]
 AUTH_USER_MODEL = "identity.User"
 REST_FRAMEWORK = {
@@ -142,6 +143,19 @@ WHATSAPP_TOKEN_KEYS = [
 WHATSAPP_GRAPH_BASE = "https://graph.facebook.com"
 WHATSAPP_GRAPH_VERSION = "v21.0"
 WHATSAPP_FAKE_GRAPH = os.environ.get("WHATSAPP_FAKE_GRAPH", "false").lower() == "true"
+
+# Respostas automáticas (E5). A chave só vem do ambiente.
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+ASSISTANT_MODEL = os.environ.get("ASSISTANT_MODEL", "claude-opus-5-5")
+ASSISTANT_FAKE = os.environ.get("ASSISTANT_FAKE", "false").lower() == "true"
+ASSISTANT_DEBOUNCE_SECONDS = 4
+ASSISTANT_MAX_TOOL_ROUNDS = 4
+ASSISTANT_REQUEST_TIMEOUT = 20
+ASSISTANT_DEADLINE_SECONDS = 60
+ASSISTANT_MAX_REPLY_CHARS = 1000
+ASSISTANT_RATE_LIMIT_PER_HOUR = 20
+TRANSCRIPTION_MAX_SECONDS = 120
+WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
 
 CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 CELERY_TASK_ACKS_LATE = True

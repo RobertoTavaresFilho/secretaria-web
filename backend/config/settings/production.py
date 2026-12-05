@@ -57,4 +57,7 @@ if not WHATSAPP_TOKEN_KEYS or DEV_WHATSAPP_TOKEN_KEY in WHATSAPP_TOKEN_KEYS:  # 
 if os.environ.get("WHATSAPP_FAKE_GRAPH", "false").lower() in {"true", "1"}:
     raise ImproperlyConfigured("WHATSAPP_FAKE_GRAPH must be false for production")
 WHATSAPP_FAKE_GRAPH = False
+if os.environ.get("ASSISTANT_FAKE", "false").lower() in {"true", "1"}:
+    raise ImproperlyConfigured("ASSISTANT_FAKE must be false for production")
+ASSISTANT_FAKE = False
 CELERY_BROKER_URL = REDIS_URL
