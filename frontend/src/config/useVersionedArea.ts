@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 import type { AreaResponse, AreaSlug, Draft, VersionInfo } from "./types";
@@ -13,16 +13,23 @@ export function useVersionedArea<C>(area: AreaSlug) {
   const [draft, setDraft] = useState<Draft<C> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** A refresh failed after content was already loaded: keep showing it. */
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const loaded = useRef(false);
 
   const reload = useCallback(async () => {
     setError(null);
+    setRefreshError(null);
     try {
       const data = await api<AreaResponse<C>>(base);
       setPublished(data.published);
       setVersion(data.version);
       setDraft(data.has_draft && isAdmin ? await api<Draft<C>>(`${base}draft/`) : null);
+      loaded.current = true;
     } catch {
-      setError("Não foi possível carregar a configuração.");
+      const message = "Não foi possível carregar a configuração.";
+      if (loaded.current) setRefreshError(message);
+      else setError(message);
     } finally {
       setLoading(false);
     }
@@ -55,9 +62,10 @@ export function useVersionedArea<C>(area: AreaSlug) {
       }
       throw err;
     }
+    setDraft(null);
     await reload();
     return [];
   }, [base, reload]);
 
-  return { published, version, draft, loading, error, startDraft, saveDraft, discardDraft, publish, reload };
+  return { published, version, draft, loading, error, refreshError, startDraft, saveDraft, discardDraft, publish, reload };
 }

@@ -53,4 +53,15 @@ describe("DraftToolbar", () => {
       onPublish={vi.fn()} onDiscard={vi.fn()} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Preencha capacidade total.");
   });
+
+  it("blocks publishing while there are unsaved edits", () => {
+    render(<DraftToolbar changes={changes} busy={false} errors={[]} dirty onPublish={vi.fn()} onDiscard={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Publicar" })).toBeDisabled();
+    expect(screen.getByText("Salve o rascunho antes de publicar.")).toBeInTheDocument();
+  });
+
+  it("lists repeated error messages separately", () => {
+    render(<DraftToolbar changes={changes} busy={false} errors={["Erro.", "Erro."]} onPublish={vi.fn()} onDiscard={vi.fn()} />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
 });

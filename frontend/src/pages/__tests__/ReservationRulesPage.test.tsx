@@ -102,6 +102,46 @@ describe("Regras de reserva", () => {
     expect(screen.getByRole("button", { name: "Editar" })).toBeInTheDocument();
   });
 
+  it("keeps the publish success when the reload afterwards fails", async () => {
+    let publishedNow = false;
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/config/reservation-rules/": () =>
+        publishedNow ? { status: 500, body: {} } : { body: { ...published, has_draft: true } },
+      "GET /api/config/reservation-rules/draft/": { body: draftBody },
+      ...csrfRoute,
+      "POST /api/config/reservation-rules/publish/": () => {
+        publishedNow = true;
+        return { body: { number: 3 } };
+      },
+    });
+    renderApp("/regras-de-reserva");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Publicar" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar publicação" }));
+
+    expect(await screen.findByText("Regras de reserva publicadas.")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Não foi possível carregar a configuração.");
+    expect(screen.getByRole("heading", { name: "Regras de reserva" })).toBeInTheDocument();
+  });
+
+  it("blocks Publicar while the form has unsaved edits", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/config/reservation-rules/": { body: { ...published, has_draft: true } },
+      "GET /api/config/reservation-rules/draft/": { body: draftBody },
+    });
+    renderApp("/regras-de-reserva");
+
+    const capacity = await screen.findByLabelText("Capacidade total (pessoas)");
+    expect(screen.getByRole("button", { name: "Publicar" })).toBeEnabled();
+    await userEvent.setup().type(capacity, "1");
+
+    expect(screen.getByRole("button", { name: "Publicar" })).toBeDisabled();
+    expect(screen.getByText("Salve o rascunho antes de publicar.")).toBeInTheDocument();
+  });
+
   it("shows draft warnings", async () => {
     const warning = "A janela após a abertura (90 min) é maior que o período de funcionamento mais curto (60 min).";
     mockApi({
