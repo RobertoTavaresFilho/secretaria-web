@@ -9,6 +9,7 @@ Este arquivo é novo e descreve o estado atual; o handoff de 2026-12-03 (pré-E2
 - Frontend: telas de perfil, regras, horários, cardápio, base de conhecimento e checklist, com o gerente em modo leitura.
 - Roteiro ponta a ponta (`scripts/e2e-walkthrough.sh`) estendido com a seção 7 (E2).
 - Guia de operação e ADR atualizados.
+- Rodada final de correções da revisão (2026-12-05): "acabou hoje" removido; mensagens de erro aninhadas chegam à tela; Carnaval, Quarta-feira de Cinzas e Corpus Christi aparecem como ponto facultativo (ano corrente e seguinte); versões antigas abrem em modo leitura no histórico; o atendente não acessa `/restaurante` (API 403); `EffectiveDay` traz o fuso; fuso do perfil escolhido numa lista de fusos brasileiros.
 
 ## Decisão do responsável do produto (2026-12-05): "acabou hoje" removido
 
