@@ -3,7 +3,10 @@ import { AuthProvider, ROLE_LABELS, useAuth } from "./auth/AuthProvider";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { EmployeesPage } from "./pages/EmployeesPage";
+import { HoursPage } from "./pages/HoursPage";
+import { KnowledgePage } from "./pages/KnowledgePage";
 import { LoginPage } from "./pages/LoginPage";
+import { MenuPage } from "./pages/MenuPage";
 import { ReservationRulesPage } from "./pages/ReservationRulesPage";
 import { RestaurantProfilePage } from "./pages/RestaurantProfilePage";
 import { SetupChecklist } from "./pages/SetupChecklist";
@@ -71,6 +74,12 @@ export function AppRoutes() {
           <Route path="/restaurante" element={<ProtectedRoute><RestaurantProfilePage /></ProtectedRoute>} />
           <Route path="/regras-de-reserva"
             element={<ProtectedRoute role={["admin", "manager"]}><ReservationRulesPage /></ProtectedRoute>} />
+          <Route path="/horarios"
+            element={<ProtectedRoute role={["admin", "manager"]}><HoursPage /></ProtectedRoute>} />
+          <Route path="/cardapio"
+            element={<ProtectedRoute role={["admin", "manager"]}><MenuPage /></ProtectedRoute>} />
+          <Route path="/base-de-conhecimento"
+            element={<ProtectedRoute role={["admin", "manager"]}><KnowledgePage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
