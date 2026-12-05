@@ -44,3 +44,17 @@ CACHES = {
 NUM_PROXIES = int(os.environ.get("NUM_PROXIES", "0"))
 REST_FRAMEWORK = {**REST_FRAMEWORK, "NUM_PROXIES": NUM_PROXIES}  # noqa: F405
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if NUM_PROXIES > 0 else None
+
+WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "").strip()
+WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "").strip()
+if not WHATSAPP_APP_SECRET or not WHATSAPP_VERIFY_TOKEN:
+    raise ImproperlyConfigured("WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN must be configured")
+WHATSAPP_TOKEN_KEYS = [
+    key.strip() for key in os.environ.get("WHATSAPP_TOKEN_KEYS", "").split(",") if key.strip()
+]
+if not WHATSAPP_TOKEN_KEYS or DEV_WHATSAPP_TOKEN_KEY in WHATSAPP_TOKEN_KEYS:  # noqa: F405
+    raise ImproperlyConfigured("WHATSAPP_TOKEN_KEYS must hold production keys, not the dev key")
+if os.environ.get("WHATSAPP_FAKE_GRAPH", "false").lower() in {"true", "1"}:
+    raise ImproperlyConfigured("WHATSAPP_FAKE_GRAPH must be false for production")
+WHATSAPP_FAKE_GRAPH = False
+CELERY_BROKER_URL = REDIS_URL
