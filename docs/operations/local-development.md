@@ -45,10 +45,10 @@ Verificado em 05/12/2026: 0 falhas (E0/E1, E2 e E3). Requer bash (Git Bash no Wi
 Com os serviços `db` e `redis` no ar, rode a suíte em um container descartável da imagem do backend (verificado em 05/12/2026: suíte completa passando, incluindo o teste concorrente de publicação, inclusive em banco PostgreSQL novo):
 
 ```powershell
-docker compose run --rm --no-deps -v "${PWD}/backend:/src" -w /src -e DJANGO_SETTINGS_MODULE=config.settings.test -e WHATSAPP_FAKE_GRAPH=false backend sh -c "pip install -q '.[dev]' && python -m pytest -q -p no:cacheprovider"
+docker compose run --rm --no-deps -v "${PWD}/backend:/src" -w /src -e DJANGO_SETTINGS_MODULE=config.settings.test backend sh -c "pip install -q '.[dev]' && python -m pytest -q -p no:cacheprovider"
 ```
 
-O Django cria e remove o banco `test_<DB_NAME>` automaticamente. O `-e WHATSAPP_FAKE_GRAPH=false` é necessário porque o Compose define `true` no serviço `backend`, e os testes das configurações de produção recusam esse valor.
+O Django cria e remove o banco `test_<DB_NAME>` automaticamente.
 
 ## Verificação rápida da stack
 
@@ -161,10 +161,11 @@ Perder uma chave que ainda cifra tokens torna esses tokens ilegíveis; o restaur
 A conexão é manual e assistida (DP-028). O token de acesso vem da variável de ambiente `WHATSAPP_ACCESS_TOKEN` ou da entrada padrão, para não ficar no histórico do terminal:
 
 ```powershell
-docker compose exec -T -e WHATSAPP_ACCESS_TOKEN=<token> backend python manage.py connect_whatsapp --restaurant meu-restaurante --phone-number-id <ID do número> --waba-id <ID da conta> --display-phone "+55 11 3000-0000"
-
-# ou, lendo o token da entrada padrão
+# token pela entrada padrão (preferível: não fica no histórico do terminal)
 "<token>" | docker compose exec -T backend python manage.py connect_whatsapp --restaurant meu-restaurante --phone-number-id <ID> --waba-id <ID> --display-phone "+55 11 3000-0000" --token-stdin
+
+# ou pela variável de ambiente, definida antes sem o valor na linha do comando (por exemplo, lida de um arquivo protegido ou de um gerenciador de segredos)
+docker compose exec -T -e WHATSAPP_ACCESS_TOKEN backend python manage.py connect_whatsapp --restaurant meu-restaurante --phone-number-id <ID do número> --waba-id <ID da conta> --display-phone "+55 11 3000-0000"
 
 docker compose exec backend python manage.py disconnect_whatsapp --restaurant meu-restaurante
 ```

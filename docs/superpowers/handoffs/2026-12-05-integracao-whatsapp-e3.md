@@ -29,6 +29,6 @@ Este arquivo é novo e descreve o estado atual; o handoff do E2 (`2026-12-05-con
 - **DP-019 (templates e mensagens fora da janela de 24 h):** em aberto; o E3 só responde dentro da janela.
 - **DP-015 (retenção):** em aberto; mensagens ficam guardadas sem prazo.
 - **PR #2 (E2):** aguarda merge. Depois dele, abrir o PR do E3 contra `main` (ou reapontar a base).
-- **`pip-audit` aponta vulnerabilidades em `cryptography` 46.0.7** (dependência nova do E3): correções em 48.0.1, 49.0.0 e 50.0.0, mas `pyproject.toml` limita `cryptography>=44,<47`. Não foi alterado; decidir a atualização do limite (e rodar a suíte) antes de o CI ir ao GitHub, pois o passo `pip-audit` falhará.
+- `pip-audit` apontou vulnerabilidades em `cryptography` 46.0.7; o limite em `pyproject.toml` foi elevado para `>=48.0.1,<51` (instalado 50.0.2) e a auditoria ficou limpa.
 - CI ainda não rodou no GitHub para esta branch.
 - Fora do escopo do E3: responder pelo painel, IA e transcrição, download de mídia, Embedded Signup, alerta de webhook sem eventos. Demais decisões de produto (DP-028 etc.) continuam como no handoff anterior.

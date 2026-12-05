@@ -35,6 +35,7 @@ PRODUCTION_ENV = {
     "WHATSAPP_APP_SECRET": "app-secret",
     "WHATSAPP_VERIFY_TOKEN": "verify-token",
     "WHATSAPP_TOKEN_KEYS": "production-key-not-the-dev-one",
+    "WHATSAPP_FAKE_GRAPH": "false",
 }
 
 

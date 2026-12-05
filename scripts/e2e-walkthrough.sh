@@ -142,7 +142,7 @@ check "alfa whatsapp: not_connected at start" yes "$(panel_has adminA /api/whats
 docker compose exec -T -e WHATSAPP_ACCESS_TOKEN=fake backend python manage.py connect_whatsapp   --restaurant "alfa-$RUN" --phone-number-id "$PNID" --waba-id "waba-$RUN" --display-phone "+55 11 3000-0000" > /dev/null 2>&1
 check "connect_whatsapp alfa" 0 $?
 check "alfa whatsapp: connecting" yes "$(panel_has adminA /api/whatsapp/ '"status":"connecting"')"
-check "admin sets welcome message" 200 "$(call adminA PATCH /api/whatsapp/settings/ '{"assistant_name":"Sofia","welcome_message":"Ol00e1! Sou a assistente do restaurante."}')"
+check "admin sets welcome message" 200 "$(call adminA PATCH /api/whatsapp/settings/ '{"assistant_name":"Sofia","welcome_message":"Ola! Sou a assistente do restaurante."}')"
 check "welcome message saved" yes "$(grep -q 'Sou a assistente' "$WORK/last" && echo yes || echo no)"
 BODY=$(printf '{"object":"whatsapp_business_account","entry":[{"id":"waba-%s","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"display_phone_number":"551130000000","phone_number_id":"%s"},"contacts":[{"wa_id":"%s","profile":{"name":"Cliente E2E"}}],"messages":[{"id":"%s","from":"%s","timestamp":"%s","type":"text","text":{"body":"Oi, quero reservar"}}]}}]}]}' "$RUN" "$PNID" "$WA_FROM" "$WAMID" "$WA_FROM" "$(date +%s)")
 check "signed webhook accepted" 200 "$(webhook "$BODY")"
