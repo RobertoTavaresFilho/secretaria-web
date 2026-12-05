@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { adminUser, attendantUser, csrfRoute, managerUser, mockApi, renderApp } from "../../test-utils";
@@ -74,5 +74,27 @@ describe("Base de conhecimento", () => {
     await userEvent.setup().type(parking, "x");
 
     expect(screen.getByRole("button", { name: "Publicar" })).toBeDisabled();
+  });
+
+  it("opens an old knowledge version read-only from the history", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/config/knowledge/": { body: { published: content, version, has_draft: false } },
+      "GET /api/config/knowledge/versions/": { body: [{ ...version, status: "published" }] },
+      "GET /api/config/knowledge/versions/1/": {
+        body: { ...version, content: { sections: { ...sections, parking: "Rua lateral" },
+          faqs: [{ key: "k1", question: "Tem wifi?", answer: "Sim.", position: 0 }] } },
+      },
+    });
+    renderApp("/base-de-conhecimento");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Histórico" }));
+    await user.click(await screen.findByRole("button", { name: /Versão 1 —/ }));
+
+    const region = await screen.findByRole("region", { name: "Versão 1 (somente leitura)" });
+    expect(within(region).getByText("Rua lateral")).toBeInTheDocument();
+    expect(within(region).getByText("Tem wifi?")).toBeInTheDocument();
+    expect(within(region).queryByRole("textbox")).not.toBeInTheDocument();
   });
 });

@@ -9,10 +9,8 @@ import type { Holiday, HoursContent } from "../config/types";
 import { useAreaActions } from "../config/useAreaActions";
 import { useVersionedArea } from "../config/useVersionedArea";
 import { VersionHistory } from "../config/VersionHistory";
-import { HoursEditor, WEEKDAYS } from "./HoursEditor";
-
-const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" });
-const formatDate = (iso: string) => dateFormat.format(new Date(`${iso}T00:00:00Z`));
+import { HoursEditor } from "./HoursEditor";
+import { formatDate, PublishedHours } from "./PublishedViews";
 
 function normalize(content: HoursContent): HoursContent {
   return {
@@ -92,38 +90,7 @@ export function HoursPage() {
       <ul aria-labelledby="holidays-heading">
         {holidays.map((h) => <li key={h.date}>{formatDate(h.date)} — {h.name} ({h.kind})</li>)}
       </ul>
-      {isAdmin && <VersionHistory area="hours" />}
+      {isAdmin && <VersionHistory<HoursContent> area="hours" render={(c) => <PublishedHours content={c} />} />}
     </AreaFrame>
-  );
-}
-
-function PublishedHours({ content }: { content: HoursContent }) {
-  return (
-    <>
-      <dl>
-        {WEEKDAYS.map((label, weekday) => {
-          const periods = content.weekly.filter((w) => w.weekday === weekday);
-          return (
-            <div key={weekday}>
-              <dt>{label}</dt>
-              <dd>{periods.length ? periods.map((p) => `${p.opens_at} às ${p.closes_at}`).join(" e ") : "Fechado"}</dd>
-            </div>
-          );
-        })}
-      </dl>
-      {content.exceptions.length > 0 && (
-        <>
-          <h3>Exceções</h3>
-          <ul>
-            {content.exceptions.map((e) => (
-              <li key={e.date}>
-                {formatDate(e.date)}: {e.closed ? "Fechado o dia todo" : e.periods.map((p) => `${p.opens_at} às ${p.closes_at}`).join(" e ")}
-                {e.note && ` (${e.note})`}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </>
   );
 }

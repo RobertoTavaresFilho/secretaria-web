@@ -9,7 +9,8 @@ import { useAreaActions } from "../config/useAreaActions";
 import { useVersionedArea } from "../config/useVersionedArea";
 import { VersionHistory } from "../config/VersionHistory";
 import { MenuEditor } from "./MenuEditor";
-import { formatPrice, toMenuContent, toMenuForm } from "./menuForm";
+import { PublishedMenu } from "./PublishedViews";
+import { toMenuContent, toMenuForm } from "./menuForm";
 import type { MenuForm } from "./menuForm";
 
 export function MenuPage() {
@@ -56,25 +57,14 @@ export function MenuPage() {
         </>
       ) : (
         <>
-          {area.published && area.published.categories.length > 0 ? area.published.categories.map((category) => (
-            <section key={category.key ?? category.name}>
-              <h3>{category.name}</h3>
-              <ul>
-                {category.items.map((item) => (
-                  <li key={item.key ?? item.name}>
-                    <strong>{item.name}</strong>
-                    {item.description && <span> — {item.description}</span>}
-                    <p>{item.price_cents === null ? "Incluído no rodízio" : `R$ ${formatPrice(item.price_cents)}`}</p>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )) : <p className="muted">Nenhum item publicado ainda.</p>}
+          {area.published ? <PublishedMenu content={area.published} /> : (
+            <p className="muted">Nenhum item publicado ainda.</p>
+          )}
           <DraftActions isAdmin={isAdmin} busy={busy} errors={errors}
             onEdit={() => void run(area.startDraft, "Não foi possível iniciar o rascunho.")} />
         </>
       )}
-      {isAdmin && <VersionHistory area="menu" />}
+      {isAdmin && <VersionHistory<MenuContent> area="menu" render={(c) => <PublishedMenu content={c} />} />}
     </AreaFrame>
   );
 }

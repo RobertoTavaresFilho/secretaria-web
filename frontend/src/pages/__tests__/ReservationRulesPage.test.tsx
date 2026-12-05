@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { adminUser, csrfRoute, managerUser, mockApi, renderApp } from "../../test-utils";
@@ -178,5 +178,45 @@ describe("Regras de reserva", () => {
     expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Histórico" })).not.toBeInTheDocument();
     expect(calls.some((c) => c.path.endsWith("/draft/"))).toBe(false);
+  });
+
+  it("opens an old version read-only from the history", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/config/reservation-rules/": { body: published },
+      "GET /api/config/reservation-rules/versions/": {
+        body: [{ ...version, status: "published" }, { ...version, number: 1, status: "archived" }],
+      },
+      "GET /api/config/reservation-rules/versions/1/": {
+        body: { ...version, number: 1, content: { ...rules, total_capacity: 25 } },
+      },
+    });
+    renderApp("/regras-de-reserva");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Histórico" }));
+    await user.click(await screen.findByRole("button", { name: /Versão 1 —/ }));
+
+    const old = await screen.findByRole("region", { name: "Versão 1 (somente leitura)" });
+    expect(within(old).getByText("25")).toBeInTheDocument();
+    expect(within(old).queryByRole("spinbutton")).not.toBeInTheDocument();
+    await user.click(within(old).getByRole("button", { name: "Fechar" }));
+    expect(screen.queryByRole("region", { name: "Versão 1 (somente leitura)" })).not.toBeInTheDocument();
+  });
+
+  it("shows an error when an old version cannot be loaded", async () => {
+    mockApi({
+      "GET /api/auth/me/": { body: adminUser },
+      "GET /api/config/reservation-rules/": { body: published },
+      "GET /api/config/reservation-rules/versions/": { body: [{ ...version, status: "published" }] },
+      "GET /api/config/reservation-rules/versions/2/": { status: 500, body: { detail: "erro" } },
+    });
+    renderApp("/regras-de-reserva");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Histórico" }));
+    await user.click(await screen.findByRole("button", { name: /Versão 2 —/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível carregar a versão.");
   });
 });

@@ -6,14 +6,9 @@ import { DraftToolbar } from "../config/DraftToolbar";
 import type { RulesContent } from "../config/types";
 import { useVersionedArea } from "../config/useVersionedArea";
 import { VersionHistory } from "../config/VersionHistory";
+import { PublishedRules, RULE_FIELDS } from "./PublishedViews";
 
-const FIELDS: { key: keyof RulesContent; label: string }[] = [
-  { key: "total_capacity", label: "Capacidade total (pessoas)" },
-  { key: "max_reservations_per_slot", label: "Limite de reservas por horário" },
-  { key: "slot_interval_minutes", label: "Intervalo entre horários (min)" },
-  { key: "booking_window_minutes", label: "Janela após a abertura (min)" },
-  { key: "late_tolerance_minutes", label: "Tolerância de atraso (min)" },
-];
+const FIELDS = RULE_FIELDS;
 
 type FormValues = Record<keyof RulesContent, string>;
 
@@ -91,16 +86,7 @@ export function ReservationRulesPage() {
         </>
       ) : (
         <>
-          {area.published ? (
-            <dl>
-              {FIELDS.map(({ key, label }) => (
-                <div key={key}>
-                  <dt>{label}</dt>
-                  <dd>{area.published?.[key] ?? "Não definido"}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
+          {area.published ? <PublishedRules content={area.published} /> : (
             <p className="muted">Nenhuma regra publicada ainda.</p>
           )}
           {errors.length > 0 && (
@@ -112,7 +98,7 @@ export function ReservationRulesPage() {
           )}
         </>
       )}
-      {isAdmin && <VersionHistory area="reservation-rules" />}
+      {isAdmin && <VersionHistory<RulesContent> area="reservation-rules" render={(c) => <PublishedRules content={c} />} />}
     </section>
   );
 }

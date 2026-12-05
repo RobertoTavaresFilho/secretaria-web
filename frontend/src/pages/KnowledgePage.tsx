@@ -5,6 +5,7 @@ import { AreaFrame } from "../config/AreaFrame";
 import { DraftActions } from "../config/DraftActions";
 import { DraftToolbar } from "../config/DraftToolbar";
 import { KNOWLEDGE_SECTIONS } from "../config/types";
+import { PublishedKnowledge } from "./PublishedViews";
 import type { Faq, KnowledgeContent } from "../config/types";
 import { useAreaActions } from "../config/useAreaActions";
 import { useVersionedArea } from "../config/useVersionedArea";
@@ -81,31 +82,14 @@ export function KnowledgePage() {
         </>
       ) : (
         <>
-          {area.published ? (
-            <>
-              <dl>
-                {KNOWLEDGE_SECTIONS.map(({ key, label }) => (
-                  <div key={key}>
-                    <dt>{label}</dt>
-                    <dd>{area.published?.sections[key] || "Não informado"}</dd>
-                  </div>
-                ))}
-              </dl>
-              <h3>Perguntas frequentes</h3>
-              {area.published.faqs.length === 0 ? <p className="muted">Nenhuma pergunta cadastrada.</p> : (
-                <dl>
-                  {area.published.faqs.map((faq) => (
-                    <div key={faq.key ?? faq.question}><dt>{faq.question}</dt><dd>{faq.answer}</dd></div>
-                  ))}
-                </dl>
-              )}
-            </>
-          ) : <p className="muted">Nada publicado ainda.</p>}
+          {area.published ? <PublishedKnowledge content={area.published} /> : (
+            <p className="muted">Nada publicado ainda.</p>
+          )}
           <DraftActions isAdmin={isAdmin} busy={busy} errors={errors}
             onEdit={() => void run(area.startDraft, "Não foi possível iniciar o rascunho.")} />
         </>
       )}
-      {isAdmin && <VersionHistory area="knowledge" />}
+      {isAdmin && <VersionHistory<KnowledgeContent> area="knowledge" render={(c) => <PublishedKnowledge content={c} />} />}
     </AreaFrame>
   );
 }

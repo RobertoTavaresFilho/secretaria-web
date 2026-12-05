@@ -136,4 +136,23 @@ describe("Horários", () => {
 
     expect(screen.getByRole("button", { name: "Publicar" })).toBeDisabled();
   });
+
+  it("opens an old hours version read-only from the history", async () => {
+    mockApi(routes({
+      "GET /api/config/hours/": { body: { ...published, has_draft: false } },
+      "GET /api/config/hours/versions/": { body: [{ ...version, status: "published" }] },
+      "GET /api/config/hours/versions/1/": {
+        body: { ...version, content: { weekly: [{ weekday: 1, opens_at: "18:00", closes_at: "22:00" }], exceptions: [] } },
+      },
+    }));
+    renderApp("/horarios");
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Histórico" }));
+    await user.click(await screen.findByRole("button", { name: /Versão 1 —/ }));
+
+    const region = await screen.findByRole("region", { name: "Versão 1 (somente leitura)" });
+    expect(within(region).getByText("18:00 às 22:00")).toBeInTheDocument();
+    expect(within(region).queryByLabelText("Abre")).not.toBeInTheDocument();
+  });
 });
