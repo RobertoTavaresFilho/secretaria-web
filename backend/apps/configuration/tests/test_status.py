@@ -10,7 +10,7 @@ def test_status_reflects_publications(people, client_for):
     client = client_for(people["admin"])
     first = client.get(URL).json()
     assert first == {"profile_complete": False, "areas": {a: FALSE for a in AREAS},
-                     "reservations_enabled": False}
+                     "reservations_enabled": False, "whatsapp": "not_connected"}
 
     client.post("/api/config/hours/draft/")
     client.put("/api/config/hours/draft/", {"weekly": [

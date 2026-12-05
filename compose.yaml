@@ -31,9 +31,40 @@ services:
       DJANGO_SETTINGS_MODULE: config.settings.development
       DB_HOST: db
       REDIS_URL: redis://redis:6379/0
+      WHATSAPP_FAKE_GRAPH: "true"
     command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
     ports:
       - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: ./backend
+    env_file: .env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DB_HOST: db
+      REDIS_URL: redis://redis:6379/0
+      WHATSAPP_FAKE_GRAPH: "true"
+    command: celery -A config worker -l info
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  beat:
+    build: ./backend
+    env_file: .env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DB_HOST: db
+      REDIS_URL: redis://redis:6379/0
+      WHATSAPP_FAKE_GRAPH: "true"
+    command: celery -A config beat -l info --schedule /tmp/celerybeat-schedule
     depends_on:
       db:
         condition: service_healthy

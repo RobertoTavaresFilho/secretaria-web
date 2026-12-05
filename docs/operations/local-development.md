@@ -13,7 +13,7 @@
 3. Acesse o frontend em `http://localhost:5173` e a API em `http://localhost:8000/api/health/`.
 4. Para encerrar, use `docker compose down`. Os dados do PostgreSQL e Redis permanecem nos volumes locais.
 
-O Compose aguarda o healthcheck do PostgreSQL e do Redis antes de iniciar o backend. O backend aplica migrações no início. O Vite encaminha `/api` para o serviço Django. O Compose usa um banco persistente; os testes unitários usam SQLite em memória quando `DB_HOST` não está definido.
+O Compose sobe também o `worker` e o `beat` do Celery (ver a seção de WhatsApp). Ele aguarda o healthcheck do PostgreSQL e do Redis antes de iniciar o backend. O backend aplica migrações no início. O Vite encaminha `/api` para o serviço Django. O Compose usa um banco persistente; os testes unitários usam SQLite em memória quando `DB_HOST` não está definido.
 
 ## Criar um restaurante e o primeiro administrador
 
@@ -35,9 +35,10 @@ Com a stack no ar, `bash scripts/e2e-walkthrough.sh` percorre pelo proxy do Vite
 - sessão única entre dois dispositivos, logout e erro genérico de login;
 - isolamento entre restaurantes (404 ao ler, alterar ou encerrar sessões de funcionário de outro restaurante, e `tenant_id` ignorado);
 - eventos de auditoria, sem senha registrada;
+- WhatsApp (E3): conexão do Alfa com o token fake (`connecting`), boas-vindas configurada pelo administrador, POST assinado no webhook (status `active`, mensagem recebida e boas-vindas enviada, processadas pelo worker), reenvio do mesmo POST sem duplicar mensagens, assinatura errada ou ausente com 403, desafio de verificação, gerente lendo (200) e recebendo 403 ao editar ou desconectar, Beta com `not_connected` e lista vazia, desconexão mantendo o histórico;
 - configuração operacional (E2): regras de reserva (publicação recusada com campos faltando e aceita depois), horários com dois períodos retornados como `HH:MM`, cardápio com item com preço e item sem preço, gerente lendo o cardápio publicado e recebendo 403 ao criar rascunho, restaurante Beta com `published: null` e `reservations_enabled: true` apenas no Alfa.
 
-Verificado em 05/12/2026: 0 falhas (E0/E1 e E2). Requer bash (Git Bash no Windows) e `curl`.
+Verificado em 05/12/2026: 0 falhas (E0/E1, E2 e E3). Requer bash (Git Bash no Windows), `curl` e `openssl`. A seção do WhatsApp chama o webhook direto no backend (`localhost:8000`), assinado com o segredo de desenvolvimento, e espera o worker com tentativas de até cerca de 20 segundos. O login tem limite de 10 por minuto por endereço: rodar o roteiro várias vezes seguidas pode causar falhas por HTTP 429; aguarde cerca de um minuto entre as execuções.
 
 ## Testes do backend contra o PostgreSQL do Compose
 
@@ -114,3 +115,84 @@ Fluxo de uma área, igual para as quatro:
 
 - `provision_tenant` aceita `--timezone` (nome IANA, padrão `America/Sao_Paulo`), por exemplo `--timezone America/Manaus`.
 - Os feriados nacionais vêm do pacote Python `holidays`, sem feriados estaduais ou municipais, e são expostos em `GET /api/config/hours/holidays/?year=AAAA` como `[{date, name, kind}]`. `kind` é `feriado` (categoria padrão do pacote) ou `ponto facultativo` (só Carnaval, Quarta-feira de Cinzas e Corpus Christi). Sem `year`, vale o ano local do restaurante. Um feriado não altera os horários sozinho; uma exceção cadastrada para a data prevalece.
+
+## WhatsApp (E3): processos, variáveis e conexão
+
+### Worker e beat
+
+O envio e o processamento de eventos do WhatsApp rodam no Celery, com o Redis como corretor. O `compose.yaml` tem dois serviços além do backend, com a mesma imagem e o mesmo `.env`:
+
+- `worker`: `celery -A config worker -l info`. Processa `process_webhook_event` e `send_message`, com novas tentativas e espera crescente.
+- `beat`: `celery -A config beat -l info`. Agenda `requeue_stale` a cada 60 segundos. Ela reenfileira eventos e mensagens com mais de 2 minutos cuja cadeia de tentativas nunca começou (por exemplo, o corretor estava fora do ar quando o item foi gravado). Itens que já tiveram tentativa não são reenfileirados, para não duplicar cadeias.
+
+`config/celery.py` assume `config.settings.production` quando `DJANGO_SETTINGS_MODULE` não está definida; por isso o Compose define `DJANGO_SETTINGS_MODULE=config.settings.development` nos três serviços. Em produção, rode um único `beat` por ambiente e quantos `worker` forem necessários. O banco é a garantia: o evento ou a mensagem é gravado antes de qualquer envio à fila, e uma perda na fila é recuperada pelo `requeue_stale`.
+
+### Variáveis novas
+
+| Variável | Uso |
+| --- | --- |
+| `WHATSAPP_APP_SECRET` | Segredo do app da Meta, usado para validar `X-Hub-Signature-256`. Padrão de desenvolvimento: `dev-app-secret`. Obrigatória em produção. |
+| `WHATSAPP_VERIFY_TOKEN` | Token do desafio de verificação do webhook (GET). Padrão de desenvolvimento: `dev-verify-token`. Obrigatória em produção. |
+| `WHATSAPP_TOKEN_KEYS` | Chaves Fernet, separadas por vírgula, que cifram os tokens de acesso guardados no banco. A primeira cifra; todas decifram. Há uma chave de desenvolvimento embutida; a produção a recusa. |
+| `WHATSAPP_FAKE_GRAPH` | `true` troca a Graph API da Meta por um cliente simulado (desenvolvimento e roteiro ponta a ponta). O Compose já define `true`. A produção recusa `true` e falha ao iniciar. |
+| `WHATSAPP_WEBHOOK_RATE` | Limite do webhook por endereço. Padrão `600/minute`. |
+| `REDIS_URL` | Também é o corretor do Celery (`CELERY_BROKER_URL`). |
+
+Em produção, `config.settings.production` falha ao iniciar se `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` ou `WHATSAPP_TOKEN_KEYS` estiverem ausentes, se `WHATSAPP_TOKEN_KEYS` contiver a chave de desenvolvimento ou se `WHATSAPP_FAKE_GRAPH=true`.
+
+### Gerar e rotacionar a chave Fernet
+
+Gerar uma chave:
+
+```powershell
+docker compose run --rm --no-deps backend python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Rotação, sem reconectar os restaurantes:
+
+1. Gere uma chave nova e coloque-a **na frente** da lista: `WHATSAPP_TOKEN_KEYS=<nova>,<antiga>`. Reinicie backend, worker e beat. Tokens novos passam a ser cifrados com a nova chave, e os antigos continuam legíveis.
+2. Para migrar os tokens já gravados, reconecte cada restaurante com `connect_whatsapp` (o token é cifrado de novo com a primeira chave).
+3. Quando nenhum token depender da chave antiga, remova-a da lista e reinicie os serviços.
+
+Perder uma chave que ainda cifra tokens torna esses tokens ilegíveis; o restaurante precisa ser reconectado. Nunca guarde as chaves no repositório.
+
+### Conectar e desconectar um número
+
+A conexão é manual e assistida (DP-028). O token de acesso vem da variável de ambiente `WHATSAPP_ACCESS_TOKEN` ou da entrada padrão, para não ficar no histórico do terminal:
+
+```powershell
+# token pela entrada padrão (preferível: não fica no histórico do terminal)
+"<token>" | docker compose exec -T backend python manage.py connect_whatsapp --restaurant meu-restaurante --phone-number-id <ID> --waba-id <ID> --display-phone "+55 11 3000-0000" --token-stdin
+
+# ou pela variável de ambiente, definida antes sem o valor na linha do comando (por exemplo, lida de um arquivo protegido ou de um gerenciador de segredos)
+docker compose exec -T -e WHATSAPP_ACCESS_TOKEN backend python manage.py connect_whatsapp --restaurant meu-restaurante --phone-number-id <ID do número> --waba-id <ID da conta> --display-phone "+55 11 3000-0000"
+
+docker compose exec backend python manage.py disconnect_whatsapp --restaurant meu-restaurante
+```
+
+- O comando verifica o número na Graph API (com `WHATSAPP_FAKE_GRAPH=true`, a verificação é simulada), grava o token cifrado e deixa a conexão em **Conectando**. Um número já vinculado a outro restaurante é recusado.
+- A conexão só vira **Ativa** quando chega a primeira mensagem recebida naquele número. Enquanto isso, nada é enviado, mas toda mensagem recebida é gravada.
+- Uma conexão **Com falha** (credencial recusada pela Meta) só volta a funcionar com uma nova execução de `connect_whatsapp` (reconexão): ela passa a Conectando e, na próxima mensagem recebida, a Ativa. Mensagens recebidas durante a falha continuam gravadas.
+- Desconectar mantém o vínculo do número e o histórico. O administrador também desconecta pela tela WhatsApp (`/whatsapp`).
+
+### Configurar o webhook no app da Meta
+
+1. No app da Meta, em WhatsApp, Configuração, Webhook, informe a URL pública `https://<domínio>/api/whatsapp/webhook/` (HTTPS obrigatório; em desenvolvimento use um túnel para `localhost:8000`).
+2. Informe como token de verificação o valor de `WHATSAPP_VERIFY_TOKEN`. A Meta faz um GET com `hub.challenge`; o backend devolve o desafio quando o token confere e responde 403 caso contrário.
+3. Assine o campo **messages**.
+4. O segredo do app (Configurações do app, Básico) deve ser o valor de `WHATSAPP_APP_SECRET`: todo POST precisa trazer `X-Hub-Signature-256` válido, ou recebe 403 sem gravar nada.
+
+### Roteiro de teste com a Meta real
+
+Para quando o app da Meta e o número de teste existirem (ainda pendente):
+
+1. Configure `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` e `WHATSAPP_TOKEN_KEYS` reais, com `WHATSAPP_FAKE_GRAPH` ausente ou `false`, e suba backend, worker e beat.
+2. Configure o webhook como acima; a Meta deve aceitar a verificação.
+3. Execute `connect_whatsapp` com o token do número de teste. A tela WhatsApp deve mostrar Conectando.
+4. Cadastre a mensagem de boas-vindas na tela.
+5. Envie uma mensagem de um celular cadastrado como destinatário de teste para o número. A conexão deve ficar Ativa, a mensagem aparecer na lista e a boas-vindas chegar ao celular.
+6. Envie outra mensagem: a boas-vindas não deve se repetir. Confira em `docker compose logs worker` que não há erros.
+7. Reenvie manualmente o mesmo evento (se possível pelo painel da Meta): a contagem de mensagens não deve mudar.
+8. Registre o resultado (e o comportamento de mensagens fora da janela de 24h) no handoff.
+
+Mensagens fora da janela de 24h ficam como "não enviada (fora da janela)": templates (DP-019) estão fora do escopo do E3.

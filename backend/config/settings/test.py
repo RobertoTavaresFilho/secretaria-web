@@ -9,3 +9,6 @@ if not __import__("os").environ.get("DB_HOST"):
             "NAME": ":memory:",
         }
     }
+
+CELERY_TASK_ALWAYS_EAGER = True
+CELERY_TASK_EAGER_PROPAGATES = False

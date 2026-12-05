@@ -32,6 +32,10 @@ PRODUCTION_ENV = {
     "ALLOWED_HOSTS": "app.example.com,api.example.com",
     "FRONTEND_URL": "https://app.example.com",
     "REDIS_URL": "redis://cache:6379/0",
+    "WHATSAPP_APP_SECRET": "app-secret",
+    "WHATSAPP_VERIFY_TOKEN": "verify-token",
+    "WHATSAPP_TOKEN_KEYS": "production-key-not-the-dev-one",
+    "WHATSAPP_FAKE_GRAPH": "false",
 }
 
 
@@ -92,3 +96,40 @@ def test_server_entry_points_default_to_fail_closed_production_settings(entry_po
 
     assert result.returncode != 0
     assert "SECRET_KEY must be configured for production" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"WHATSAPP_APP_SECRET": None},
+        {"WHATSAPP_VERIFY_TOKEN": None},
+        {"WHATSAPP_TOKEN_KEYS": None},
+        {"WHATSAPP_TOKEN_KEYS": " , "},
+    ],
+)
+def test_production_requires_whatsapp_secrets(monkeypatch, overrides):
+    with pytest.raises(ImproperlyConfigured):
+        load_production(monkeypatch, **overrides)
+
+
+def test_production_refuses_the_development_token_key(monkeypatch):
+    from config.settings.base import DEV_WHATSAPP_TOKEN_KEY
+
+    with pytest.raises(ImproperlyConfigured):
+        load_production(monkeypatch, WHATSAPP_TOKEN_KEYS=f"other,{DEV_WHATSAPP_TOKEN_KEY}")
+
+
+@pytest.mark.parametrize("value", ["true", "1"])
+def test_production_refuses_fake_graph(monkeypatch, value):
+    with pytest.raises(ImproperlyConfigured):
+        load_production(monkeypatch, WHATSAPP_FAKE_GRAPH=value)
+
+
+def test_production_loads_whatsapp_and_celery_settings(monkeypatch):
+    production = load_production(
+        monkeypatch, WHATSAPP_TOKEN_KEYS="key-one, key-two", WHATSAPP_FAKE_GRAPH=None
+    )
+
+    assert production.WHATSAPP_TOKEN_KEYS == ["key-one", "key-two"]
+    assert production.WHATSAPP_FAKE_GRAPH is False
+    assert production.CELERY_BROKER_URL == "redis://cache:6379/0"

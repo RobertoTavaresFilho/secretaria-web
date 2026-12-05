@@ -17,6 +17,7 @@ INSTALLED_APPS = [
     "apps.identity.apps.IdentityConfig",
     "apps.audit.apps.AuditConfig",
     "apps.configuration.apps.ConfigurationConfig",
+    "apps.whatsapp.apps.WhatsAppConfig",
 ]
 AUTH_USER_MODEL = "identity.User"
 REST_FRAMEWORK = {
@@ -30,6 +31,7 @@ REST_FRAMEWORK = {
         "password_reset_confirm": os.environ.get("PASSWORD_RESET_CONFIRM_RATE", "10/hour"),
         "login": os.environ.get("LOGIN_RATE", "10/minute"),
         "login_account": os.environ.get("LOGIN_ACCOUNT_RATE", "20/hour"),
+        "whatsapp_webhook": os.environ.get("WHATSAPP_WEBHOOK_RATE", "600/minute"),
     },
     # Number of trusted reverse proxies in front of the app. 0 = ignore X-Forwarded-For,
     # so clients cannot pick their own throttle identity.
@@ -124,4 +126,28 @@ LOGGING = {
         }
     },
     "root": {"handlers": ["console"], "level": "INFO"},
+}
+
+# WhatsApp Cloud API. The development defaults below are public on purpose and are
+# refused by production.py; never use them with a real number.
+DEV_WHATSAPP_TOKEN_KEY = "J_ICnz1g7c0M7MCRqDv1q-_Oc721JjDeFNyFMx1SRv4="
+WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "dev-app-secret")
+WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "dev-verify-token")
+# Comma-separated Fernet keys: the first encrypts, all of them decrypt (rotation).
+WHATSAPP_TOKEN_KEYS = [
+    key.strip()
+    for key in os.environ.get("WHATSAPP_TOKEN_KEYS", DEV_WHATSAPP_TOKEN_KEY).split(",")
+    if key.strip()
+]
+WHATSAPP_GRAPH_BASE = "https://graph.facebook.com"
+WHATSAPP_GRAPH_VERSION = "v21.0"
+WHATSAPP_FAKE_GRAPH = os.environ.get("WHATSAPP_FAKE_GRAPH", "false").lower() == "true"
+
+CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+CELERY_TASK_ACKS_LATE = True
+CELERY_BEAT_SCHEDULE = {
+    "whatsapp-requeue-stale": {
+        "task": "apps.whatsapp.tasks.requeue_stale",
+        "schedule": 60.0,
+    },
 }

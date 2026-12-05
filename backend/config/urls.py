@@ -18,4 +18,5 @@ urlpatterns = [
     path("api/restaurant/", restaurant_profile_view, name="restaurant-profile"),
     path("api/employees/", include("apps.identity.api.employee_urls")),
     path("api/config/", include("apps.configuration.api.urls")),
+    path("api/whatsapp/", include("apps.whatsapp.api.urls")),
 ]

@@ -10,6 +10,7 @@ import { MenuPage } from "./pages/MenuPage";
 import { ReservationRulesPage } from "./pages/ReservationRulesPage";
 import { RestaurantProfilePage } from "./pages/RestaurantProfilePage";
 import { SetupChecklist } from "./pages/SetupChecklist";
+import { WhatsAppPage } from "./pages/WhatsAppPage";
 import { PasswordResetConfirmPage, PasswordResetPage } from "./pages/PasswordResetPage";
 
 function Header() {
@@ -34,6 +35,7 @@ function Header() {
               <Link to="/regras-de-reserva">Regras de reserva</Link>
               <Link to="/cardapio">Cardápio</Link>
               <Link to="/base-de-conhecimento">Base de conhecimento</Link>
+              <Link to="/whatsapp">WhatsApp</Link>
             </>
           )}
           {user.role === "admin" && <Link to="/funcionarios">Funcionários</Link>}
@@ -81,6 +83,8 @@ export function AppRoutes() {
             element={<ProtectedRoute role={["admin", "manager"]}><MenuPage /></ProtectedRoute>} />
           <Route path="/base-de-conhecimento"
             element={<ProtectedRoute role={["admin", "manager"]}><KnowledgePage /></ProtectedRoute>} />
+          <Route path="/whatsapp"
+            element={<ProtectedRoute role={["admin", "manager"]}><WhatsAppPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
