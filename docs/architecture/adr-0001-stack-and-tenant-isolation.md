@@ -67,3 +67,9 @@ Limitações conhecidas:
 - **Tempo de resposta da redefinição de senha:** o e-mail é enviado de forma síncrona apenas quando a conta existe. Com SMTP real, a diferença de tempo pode revelar se a conta existe. Isso se resolve quando o envio de e-mails passar para a fila assíncrona (Celery).
 - **Pendências do PRD:** MFA administrativo, política de retenção (DP-015), cadastro público e painel de superadministrador continuam fora do escopo.
 - **CI:** o pipeline foi validado localmente em container com os mesmos comandos, mas ainda não rodou no GitHub. Há avisos de auditoria em dependências de desenvolvimento do frontend (Vitest/tinypool); o CI audita apenas as dependências de produção.
+
+## Decisões do E2: configuração operacional (2026-12-05)
+
+- **Versionamento por área.** Hours, reservation-rules, menu e knowledge têm versões próprias (uma tabela de versões por área). Há no máximo um rascunho por área e restaurante; publicar valida, numera a versão e arquiva a anterior; o histórico é preservado e cada ação é auditada. Itens e categorias do cardápio têm chaves UUID estáveis entre versões, atribuídas pelo servidor, e só chaves já pertencentes ao restaurante são aceitas. Restaurar versões antigas fica fora do escopo.
+- **Feriados só nacionais.** Usa-se o pacote `holidays` com a categoria padrão. Feriados estaduais e municipais não são tratados; uma exceção de data cadastrada prevalece sobre o feriado.
+- **Fuso do restaurante.** Cada restaurante tem fuso IANA (padrão `America/Sao_Paulo`); a "data de hoje" é sempre calculada nele. Períodos que atravessam a meia-noite são recusados.

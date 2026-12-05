@@ -34,13 +34,14 @@ Com a stack no ar, `bash scripts/e2e-walkthrough.sh` percorre pelo proxy do Vite
 - convite e aceite de um gerente, com recusa da reutilização do token;
 - sessão única entre dois dispositivos, logout e erro genérico de login;
 - isolamento entre restaurantes (404 ao ler, alterar ou encerrar sessões de funcionário de outro restaurante, e `tenant_id` ignorado);
-- eventos de auditoria, sem senha registrada.
+- eventos de auditoria, sem senha registrada;
+- configuração operacional (E2): regras de reserva (publicação recusada com campos faltando e aceita depois), horários com dois períodos retornados como `HH:MM`, cardápio com item com preço e item sem preço, gerente lendo o cardápio publicado e recebendo 403 ao criar rascunho, restaurante Beta com `published: null` e `reservations_enabled: true` apenas no Alfa.
 
-Verificado em 02/12/2026: 38 checagens, 0 falhas. Requer bash (Git Bash no Windows) e `curl`.
+Verificado em 05/12/2026: 0 falhas (E0/E1 e E2). Requer bash (Git Bash no Windows) e `curl`.
 
 ## Testes do backend contra o PostgreSQL do Compose
 
-Com os serviços `db` e `redis` no ar, rode a suíte em um container descartável da imagem do backend (verificado em 02/12/2026: 64 testes passando, inclusive em banco PostgreSQL novo):
+Com os serviços `db` e `redis` no ar, rode a suíte em um container descartável da imagem do backend (verificado em 05/12/2026: suíte completa passando, incluindo o teste concorrente de publicação, inclusive em banco PostgreSQL novo):
 
 ```powershell
 docker compose run --rm --no-deps -v "${PWD}/backend:/src" -w /src -e DJANGO_SETTINGS_MODULE=config.settings.test backend sh -c "pip install -q '.[dev]' && python -m pytest -q -p no:cacheprovider"
@@ -95,3 +96,21 @@ Para usar PostgreSQL local fora do Compose, configure `DB_NAME`, `DB_USER`, `DB_
 - SMTP: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` e `DEFAULT_FROM_EMAIL`.
 
 Nunca versione `.env`, tokens, senhas ou chaves reais. Logs são JSON e o filtro remove valores associados a password, token, secret key, cookie, authorization e bearer token.
+
+## Configuração operacional (E2): rascunho e publicação
+
+Cada restaurante configura quatro áreas versionadas, todas sob `/api/config/`: `hours` (horários e exceções), `reservation-rules` (cinco valores inteiros), `menu` (cardápio manual) e `knowledge` (base de conhecimento). O perfil do restaurante fica em `/api/restaurant/` e o checklist de primeiros passos em `/api/config/status/`.
+
+Fluxo de uma área, igual para as quatro:
+
+1. `POST /api/config/<área>/draft/` cria o rascunho (201; 200 se já existir). Há um rascunho por área e restaurante.
+2. `PUT /api/config/<área>/draft/` grava o conteúdo inteiro da área. A resposta traz `content`, `changes` (diferença para o publicado) e `warnings`.
+3. `POST /api/config/<área>/publish/` valida e publica. Campos obrigatórios faltando ou publicar sem alterações retornam 400 com `errors`.
+4. `DELETE /api/config/<área>/draft/` descarta o rascunho. `GET /api/config/<área>/versions/` lista o histórico.
+
+`GET /api/config/<área>/` devolve o conteúdo publicado (`published: null` se nunca publicado), a versão e `has_draft`. Administrador e gerente leem; só o administrador cria, edita, publica ou descarta (o gerente recebe 403). Os itens do cardápio ganham chave estável no servidor; leia-as de `GET /api/config/menu/`. Horários usam `HH:MM`. As reservas só ficam habilitadas (`reservations_enabled`) quando há horários e regras publicados.
+
+### Fuso horário e feriados
+
+- `provision_tenant` aceita `--timezone` (nome IANA, padrão `America/Sao_Paulo`), por exemplo `--timezone America/Manaus`.
+- Os feriados nacionais vêm do pacote Python `holidays` (somente a categoria padrão, sem feriados estaduais ou municipais) e são expostos em `GET /api/config/hours/holidays/?year=AAAA`. Um feriado nacional não altera os horários sozinho; uma exceção cadastrada para a data prevalece.
