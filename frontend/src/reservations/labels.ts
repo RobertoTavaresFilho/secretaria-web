@@ -27,3 +27,11 @@ export function formatDate(iso: string): string {
   const [y, m, d] = iso.split("-");
   return `${d}/${m}/${y}`;
 }
+
+export function peopleLabel(n: number): string {
+  return `${n} ${n === 1 ? "pessoa" : "pessoas"}`;
+}
+
+export function pendingLabel(n: number): string {
+  return `${n} ${n === 1 ? "pendente" : "pendentes"}`;
+}

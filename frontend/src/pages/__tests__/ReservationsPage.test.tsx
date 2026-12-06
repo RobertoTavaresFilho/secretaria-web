@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { adminUser, attendantUser, csrfRoute, managerUser, mockApi, renderApp } from "../../test-utils";
@@ -36,10 +36,11 @@ const day = {
 
 describe("Reservas", () => {
   it("renders day grouped by shift with occupancy", async () => {
-    const calls = mockApi({
+    const searches: string[] = [];
+    mockApi({
       ...csrfRoute,
       "GET /api/auth/me/": { body: adminUser },
-      "GET /api/reservations/": { body: day },
+      "GET /api/reservations/": (_init, url) => { searches.push(url.search); return { body: day }; },
     });
     renderApp("/reservas");
 
@@ -54,7 +55,9 @@ describe("Reservas", () => {
     expect(within(maria.closest("li")!).getByText("Confirmada")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Nova reserva" })).toHaveAttribute("href", "/reservas/nova");
     // first request carries no date: the server decides "today"
-    expect(calls.find((c) => c.path === "/api/reservations/")).toBeDefined();
+    expect(searches.length).toBeGreaterThan(0);
+    expect(searches[0]).toBe("");
+    expect(searches.every((q) => !q.includes("date="))).toBe(true);
   });
 
   it("shows badges for forced, large group, overdue and out of rules", async () => {
@@ -181,6 +184,88 @@ describe("Reservas", () => {
     renderApp("/reservas");
     expect(await screen.findByText("4 / 20 pessoas")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Nova reserva" })).toBeInTheDocument();
+  });
+
+  it("polls once per 10 s tick and stops after unmount", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let hits = 0;
+    mockApi({
+      ...csrfRoute,
+      "GET /api/auth/me/": { body: attendantUser },
+      "GET /api/reservations/": () => { hits += 1; return { body: day }; },
+    });
+    const view = renderApp("/reservas");
+    await screen.findByText("4 / 20 pessoas");
+    expect(hits).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(hits).toBe(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(hits).toBe(3);
+    view.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(hits).toBe(3);
+  });
+
+  it("calendar navigates across a year boundary and offsets the first weekday", async () => {
+    const user = userEvent.setup();
+    const months: string[] = [];
+    mockApi({
+      ...csrfRoute,
+      "GET /api/auth/me/": { body: attendantUser },
+      "GET /api/reservations/month/": (_init, url) => {
+        const month = url.searchParams.get("month") ?? "";
+        months.push(month);
+        return { body: { days: [{ date: `${month}-01`, people: 1, pending: 1, closed: false }] } };
+      },
+      "GET /api/reservations/": { body: day },
+    });
+    renderApp("/reservas");
+    await screen.findByText("4 / 20 pessoas");
+
+    await user.click(screen.getByRole("tab", { name: "Calendário" }));
+    const first = await screen.findByRole("button", { name: "Dia 01/12/2026: 1 pessoa, 1 pendente" });
+    expect(first).toBeInTheDocument();
+    // 1 Dec 2026 is a Tuesday: two blank cells after the Sun/Mon headers
+    expect(screen.getAllByTestId("calendar-blank")).toHaveLength(2);
+
+    await user.click(screen.getByRole("button", { name: "Próximo mês" }));
+    expect(await screen.findByRole("button", { name: /01\/01\/2027/ })).toBeInTheDocument();
+    expect(months).toEqual(["2026-12", "2027-01"]);
+    // 1 Jan 2027 is a Friday
+    expect(screen.getAllByTestId("calendar-blank")).toHaveLength(5);
+    expect(screen.getByText("Janeiro de 2027")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Mês anterior" }));
+    await screen.findByRole("button", { name: /01\/12\/2026/ });
+    expect(months).toEqual(["2026-12", "2027-01", "2026-12"]);
+  });
+
+  it("skips a poll tick while a request is in flight", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let hits = 0;
+    let release: (() => void) | null = null;
+    const original = day;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost");
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+      if (url.pathname === "/api/auth/csrf/") return json({ csrfToken: "c" });
+      if (url.pathname === "/api/auth/me/") return json(attendantUser);
+      if (url.pathname === "/api/reservations/") {
+        hits += 1;
+        if (hits === 2) await new Promise<void>((resolve) => { release = resolve; });
+        return json(original);
+      }
+      return new Response("{}", { status: 599 });
+    }));
+    renderApp("/reservas");
+    await screen.findByText("4 / 20 pessoas");
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(hits).toBe(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(hits).toBe(2);
+    await act(async () => { release?.(); await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(hits).toBe(3);
   });
 
   it("no act() warnings", async () => {

@@ -48,10 +48,14 @@ export function useReservationCounts(enabled: boolean): Counts | null {
   useEffect(() => {
     if (!enabled) return undefined;
     let active = true;
+    let busy = false;
     const load = () => {
+      if (busy) return;
+      busy = true;
       getDay()
         .then((data) => { if (active) setCounts(data.counts); })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => { busy = false; });
     };
     load();
     const timer = setInterval(load, POLL_INTERVAL_MS);

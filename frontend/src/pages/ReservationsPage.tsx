@@ -5,7 +5,7 @@ import { POLL_INTERVAL_MS } from "../conversations/api";
 import { getDay, getMonth, getPending } from "../reservations/api";
 import {
   BADGE_FORCED, BADGE_LARGE_GROUP, BADGE_OUT_OF_RULES, BADGE_PAST, BADGE_PENDING_OVERDUE,
-  formatDate, sourceLabel,
+  formatDate, pendingLabel, peopleLabel, sourceLabel,
 } from "../reservations/labels";
 import type { DayView, MonthDay, ReservationItem, Shift } from "../reservations/types";
 
@@ -33,7 +33,7 @@ function Row({ item, showDate }: { item: ReservationItem; showDate?: boolean }) 
       {showDate && <>{formatDate(item.date)} </>}
       <strong>{item.time}</strong>{" "}
       <Link to={`/reservas/${item.id}`}>{item.customer_name}</Link>{" "}
-      <span>{item.party_size} {item.party_size === 1 ? "pessoa" : "pessoas"}</span>{" "}
+      <span>{peopleLabel(item.party_size)}</span>{" "}
       <span className="muted">{item.contact_phone_masked}</span>{" "}
       <span>{item.status_label}</span>
       {source && <> <span className="badge">{source}</span></>}
@@ -48,7 +48,7 @@ function Row({ item, showDate }: { item: ReservationItem; showDate?: boolean }) 
 
 function occupancy(shift: Shift): string {
   return shift.capacity === null
-    ? `${shift.people} pessoas`
+    ? peopleLabel(shift.people)
     : `${shift.people} / ${shift.capacity} pessoas`;
 }
 
@@ -58,9 +58,13 @@ function DayTab({ date, onDate, onLoaded }: {
   const [data, setData] = useState<DayView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
+  const busy = useRef(false);
 
-  const load = useCallback(async () => {
+  // A poll tick is skipped while a request is still in flight; a date change always loads.
+  const load = useCallback(async (poll = false) => {
+    if (poll && busy.current) return;
     const id = ++seq.current;
+    busy.current = true;
     try {
       const result = await getDay(date);
       if (id !== seq.current) return;
@@ -69,12 +73,15 @@ function DayTab({ date, onDate, onLoaded }: {
       setError(null);
     } catch (e) {
       if (id === seq.current) setError(errorMessage(e));
+    } finally {
+      if (id === seq.current) busy.current = false;
     }
   }, [date, onLoaded]);
 
   useEffect(() => {
+    busy.current = false;
     void load();
-    const timer = setInterval(() => void load(), POLL_INTERVAL_MS);
+    const timer = setInterval(() => void load(true), POLL_INTERVAL_MS);
     return () => {
       clearInterval(timer);
       seq.current += 1;
@@ -91,7 +98,7 @@ function DayTab({ date, onDate, onLoaded }: {
         Data
         <input
           type="date"
-          value={data?.date ?? date ?? ""}
+          value={date ?? data?.date ?? ""}
           onChange={(e) => { if (e.target.value) onDate(e.target.value); }}
         />
       </label>
@@ -127,14 +134,17 @@ function PendingTab() {
   const [loadingMore, setLoadingMore] = useState(false);
   const seq = useRef(0);
   const pages = useRef(1);
+  const busy = useRef(false);
 
   const dedup = (rows: ReservationItem[]) => {
     const seen = new Set<number>();
     return rows.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
   };
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (poll = false) => {
+    if (poll && busy.current) return;
     const id = ++seq.current;
+    busy.current = true;
     try {
       let rows: ReservationItem[] = [];
       let last: number | null = null;
@@ -150,12 +160,14 @@ function PendingTab() {
       setError(null);
     } catch (e) {
       if (id === seq.current) setError(errorMessage(e));
+    } finally {
+      if (id === seq.current) busy.current = false;
     }
   }, []);
 
   useEffect(() => {
     void refresh();
-    const timer = setInterval(() => void refresh(), POLL_INTERVAL_MS);
+    const timer = setInterval(() => void refresh(true), POLL_INTERVAL_MS);
     return () => {
       clearInterval(timer);
       seq.current += 1;
@@ -165,6 +177,7 @@ function PendingTab() {
   async function loadMore() {
     if (next === null) return;
     const id = ++seq.current;
+    busy.current = true;
     const page = pages.current + 1;
     setLoadingMore(true);
     try {
@@ -176,6 +189,7 @@ function PendingTab() {
     } catch (e) {
       if (id === seq.current) setError(errorMessage(e));
     } finally {
+      if (id === seq.current) busy.current = false;
       setLoadingMore(false);
     }
   }
@@ -207,15 +221,19 @@ function CalendarTab({ initialDate, onPick }: { initialDate: string; onPick: (d:
 
   useEffect(() => {
     const key = monthKey(year, month);
-    const load = () => {
+    let busy = false;
+    const load = (poll: boolean) => {
+      if (poll && busy) return;
       const id = ++seq.current;
+      busy = true;
       getMonth(key)
         .then((data) => { if (id === seq.current) { setDays(data.days); setError(null); } })
-        .catch((e) => { if (id === seq.current) setError(errorMessage(e)); });
+        .catch((e) => { if (id === seq.current) setError(errorMessage(e)); })
+        .finally(() => { if (id === seq.current) busy = false; });
     };
     setDays(null);
-    load();
-    const timer = setInterval(load, POLL_INTERVAL_MS);
+    load(false);
+    const timer = setInterval(() => load(true), POLL_INTERVAL_MS);
     return () => {
       clearInterval(timer);
       seq.current += 1;
@@ -241,21 +259,23 @@ function CalendarTab({ initialDate, onPick }: { initialDate: string; onPick: (d:
       {days && (
         <div className="calendar-grid" style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
           {WEEKDAYS.map((w) => <div key={w} className="muted">{w}</div>)}
-          {Array.from({ length: leading }, (_, i) => <div key={`blank-${i}`} />)}
+          {Array.from({ length: leading }, (_, i) => <div key={`blank-${i}`} data-testid="calendar-blank" />)}
           {days.map((d) => (
             <button
               key={d.date}
               type="button"
               className={d.closed ? "secondary muted" : "secondary"}
               disabled={d.closed}
-              aria-label={`Dia ${formatDate(d.date)}`}
+              aria-label={d.closed
+                ? `Dia ${formatDate(d.date)}: fechado`
+                : `Dia ${formatDate(d.date)}: ${peopleLabel(d.people)}, ${pendingLabel(d.pending)}`}
               onClick={() => onPick(d.date)}
             >
               <span>{Number(d.date.slice(8, 10))}</span>
               {!d.closed && (
                 <>
-                  <br /><small>{d.people} pessoas</small>
-                  {d.pending > 0 && <><br /><small>{d.pending} pendentes</small></>}
+                  <br /><small>{peopleLabel(d.people)}</small>
+                  {d.pending > 0 && <><br /><small>{pendingLabel(d.pending)}</small></>}
                 </>
               )}
             </button>
