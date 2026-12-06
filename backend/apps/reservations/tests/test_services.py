@@ -219,8 +219,10 @@ def test_complete_rules_and_expired_correction_same_day_only(restaurant, people)
 
 def test_mark_large_group_seen(restaurant, people):
     r = make(restaurant, people["admin"], party_size=9)
-    seen = svc.mark_large_group_seen(r.pk, restaurant, actor=people["attendant"], now=NOW)
-    assert seen.large_group_seen_at == NOW and seen.seen_by == people["attendant"]
+    with pytest.raises(PermissionError):
+        svc.mark_large_group_seen(r.pk, restaurant, actor=people["attendant"], now=NOW)
+    seen = svc.mark_large_group_seen(r.pk, restaurant, actor=people["manager"], now=NOW)
+    assert seen.large_group_seen_at == NOW and seen.seen_by == people["manager"]
     svc.mark_large_group_seen(r.pk, restaurant, actor=people["admin"], now=NOW)
     assert r.events.filter(kind="alert_seen").count() == 1
     other = make(restaurant, people["admin"], time=time(12, 30))
@@ -275,3 +277,46 @@ def test_cross_tenant_reservation_raises_does_not_exist(restaurant, people):
     for call in calls:
         with pytest.raises(Reservation.DoesNotExist):
             call()
+
+
+def _pending(restaurant, people, **over):
+    return svc.create(restaurant, data(party_size=11, **over), actor=people["attendant"],
+                      to_pending=True, now=NOW)
+
+
+def test_to_pending_allows_over_capacity_but_not_too_soon(restaurant, people):
+    from apps.configuration.models import ReservationRulesVersion
+    ReservationRulesVersion.objects.filter(restaurant=restaurant).update(total_capacity=5)
+    r = svc.create(restaurant, data(party_size=6), actor=people["attendant"],
+                   to_pending=True, now=NOW)
+    assert r.status == "pending"
+    edit = make(restaurant, people["attendant"], time=time(19, 0), party_size=2)
+    moved = svc.update(edit.pk, restaurant, data(time=time(19, 0), party_size=6),
+                       actor=people["attendant"], to_pending=True, now=NOW)
+    assert moved.status == "pending"
+    soon = datetime(2026, 12, 14, 11, 30, tzinfo=TZ)
+    with pytest.raises(svc.ReservationRejected):
+        svc.create(restaurant, data(time=time(12, 0), party_size=6),
+                   actor=people["attendant"], to_pending=True, now=soon)
+
+
+def test_update_staying_pending_ignores_capacity_but_not_schedule(restaurant, people):
+    r = _pending(restaurant, people)
+    kept = svc.update(r.pk, restaurant, data(party_size=12, time=time(12, 30)),
+                      actor=people["attendant"], now=NOW)
+    assert kept.status == "pending"
+    with pytest.raises(svc.ReservationRejected):
+        svc.update(r.pk, restaurant, data(party_size=12, time=time(12, 10)),
+                   actor=people["attendant"], now=NOW)
+    with pytest.raises(svc.ReservationRejected):
+        svc.update(r.pk, restaurant, data(time=time(16, 0)), actor=people["attendant"],
+                   now=NOW)
+    with pytest.raises(PermissionError):
+        svc.update(r.pk, restaurant, data(time=time(12, 10)), actor=people["attendant"],
+                   force=True, now=NOW)
+    forced = svc.update(r.pk, restaurant, data(party_size=12, time=time(12, 10)),
+                        actor=people["manager"], force=True, now=NOW)
+    assert forced.status == "pending" and not forced.forced
+    with pytest.raises(svc.ReservationRejected):
+        svc.update(r.pk, restaurant, data(date=date(2026, 12, 15)),  # closed Tuesday
+                   actor=people["manager"], force=True, now=NOW)

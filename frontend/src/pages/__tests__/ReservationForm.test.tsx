@@ -60,6 +60,37 @@ describe("Formulário de reserva", () => {
     expect(screen.getByLabelText("Observação")).toBeInTheDocument();
   });
 
+  it("pending offered for over_capacity alone", async () => {
+    const calls = mockApi({
+      ...csrfRoute, "GET /api/auth/me/": { body: adminUser },
+      "GET /api/reservations/times/": { body: times },
+      "POST /api/reservations/": (() => {
+        let n = 0;
+        return () => { n += 1; return n === 1 ? violation409(["over_capacity"], false) : { status: 201, body: created }; };
+      })(),
+      "GET /api/reservations/9/": { body: created },
+    });
+    const user = userEvent.setup();
+    renderApp("/reservas/nova");
+    await screen.findByLabelText("Nome");
+    await fill(user);
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await user.click(await screen.findByRole("button", { name: "Registrar como pedido pendente" }));
+    expect(await screen.findByRole("heading", { name: /Maria/ })).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST")[1].body).toMatchObject({ to_pending: true });
+  });
+
+  it("shows a message when the date has no times", async () => {
+    mockApi({
+      ...csrfRoute, "GET /api/auth/me/": { body: adminUser },
+      "GET /api/reservations/times/": { body: { times: [] } },
+    });
+    const user = userEvent.setup();
+    renderApp("/reservas/nova");
+    await user.type(await screen.findByLabelText("Data"), "2026-12-10");
+    expect(await screen.findByText("Não há horários de reserva nesta data.")).toBeInTheDocument();
+  });
+
   it("create success navigates to detail", async () => {
     const calls = mockApi({
       ...csrfRoute, "GET /api/auth/me/": { body: attendantUser },
@@ -106,7 +137,7 @@ describe("Formulário de reserva", () => {
     expect(posts[1].body).toMatchObject({ force: true });
   });
 
-  it("to_pending offered only for slot_full or large_group", async () => {
+  it("to_pending offered only for slot_full, over_capacity or large_group", async () => {
     let n = 0;
     const calls = mockApi({
       ...csrfRoute, "GET /api/auth/me/": { body: adminUser },
@@ -114,7 +145,7 @@ describe("Formulário de reserva", () => {
       "POST /api/reservations/": () => {
         n += 1;
         if (n === 1) return violation409(["slot_full", "large_group"], false);
-        if (n === 2) return violation409(["slot_full", "over_capacity"], false);
+        if (n === 2) return violation409(["slot_full", "too_soon"], false);
         return { status: 201, body: created };
       },
       "GET /api/reservations/9/": { body: created },
@@ -125,7 +156,7 @@ describe("Formulário de reserva", () => {
     await fill(user);
     await user.click(screen.getByRole("button", { name: "Salvar" }));
     await user.click(await screen.findByRole("button", { name: "Registrar como pedido pendente" }));
-    expect(await screen.findByText("Mensagem over_capacity")).toBeInTheDocument();
+    expect(await screen.findByText("Mensagem too_soon")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Registrar como pedido pendente" })).not.toBeInTheDocument();
     expect(calls.filter((c) => c.method === "POST")[1].body).toMatchObject({ to_pending: true });
   });

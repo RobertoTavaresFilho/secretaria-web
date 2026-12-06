@@ -80,7 +80,8 @@ def shift_people(restaurant, day: date, shift: Shift, exclude_id: int | None = N
     return total or 0
 
 
-def allowed_times(restaurant, day: date) -> list[dict]:
+def allowed_times(restaurant, day: date, now: datetime | None = None) -> list[dict]:
+    """Grid times of the day; with `now`, only those still bookable (1 h notice)."""
     rules = rules_for(restaurant)
     if rules is None:
         return []
@@ -91,15 +92,20 @@ def allowed_times(restaurant, day: date) -> list[dict]:
     for reserved_at in _occupying(restaurant, day, None).values_list("time", flat=True):
         key = reserved_at.replace(second=0, microsecond=0)
         counts[key] = counts.get(key, 0) + 1
+    local_now = (now.astimezone(ZoneInfo(restaurant.timezone)).replace(tzinfo=None)
+                 if now is not None else None)
     result = []
     for shift in shifts(restaurant, day):
         people = shift_people(restaurant, day, shift)
         minute = _minutes(shift.opens_at)
         while minute <= _minutes(shift.window_end) and minute < _minutes(shift.closes_at):
             slot = _at(minute)
+            minute += interval
+            if local_now is not None and (datetime.combine(day, slot) - local_now
+                                          < timedelta(minutes=MIN_NOTICE_MINUTES)):
+                continue
             result.append({"time": _hhmm(slot), "reservations": counts.get(slot, 0),
                            "limit": limit, "shift_people": people, "capacity": capacity})
-            minute += interval
     return result
 
 

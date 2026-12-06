@@ -21,7 +21,7 @@ from apps.reservations.models import Reservation, ReservationDay, ReservationEve
 Status = Reservation.Status
 Kind = ReservationEvent.Kind
 
-PENDING_ALLOWED = frozenset({"slot_full", "large_group"})
+PENDING_ALLOWED = frozenset({"slot_full", "over_capacity", "large_group"})
 EDITABLE = (Status.PENDING, Status.CONFIRMED, Status.PRESENCE_CONFIRMED,
             Status.PRESENCE_UNCONFIRMED)
 CANCELLABLE = EDITABLE
@@ -146,10 +146,13 @@ def _decide(violations, *, force, to_pending, actor, staying_pending=False):
     hard, soft = _split(violations)
     if hard:
         raise ReservationRejected(violations)
-    if staying_pending:
-        return None, False, []
     codes = {v.code for v in soft}
-    if to_pending and codes <= PENDING_ALLOWED:
+    if staying_pending:
+        # A pending request does not consume capacity; schedule problems still need force.
+        codes -= PENDING_ALLOWED
+        if not codes:
+            return None, False, []
+    elif to_pending and codes <= PENDING_ALLOWED:
         return Status.PENDING, False, []
     if force:
         _require_privileged(actor)
@@ -222,7 +225,7 @@ def update(reservation_id, restaurant, data: ReservationInput, *, actor, force=F
                 status = override
             newly_forced = forced
         if status == Status.PENDING:
-            forced, reasons = False, []
+            forced, reasons, newly_forced = False, [], False
 
         alert_before = reservation.large_group_alert
         alert = _alert_for(status, data.party_size)
@@ -335,6 +338,7 @@ def complete(reservation_id, restaurant, *, actor, now=None) -> Reservation:
 
 
 def mark_large_group_seen(reservation_id, restaurant, *, actor, now=None) -> Reservation:
+    _require_privileged(actor)
     with transaction.atomic():
         reservation = _lock_reservation(reservation_id, restaurant)
         if not reservation.large_group_alert:
@@ -361,11 +365,12 @@ def duplicate_warning(restaurant, contact_phone, day, exclude_id=None) -> str | 
     return f"Este telefone já tem uma reserva neste dia às {first.time.strftime('%H:%M')}."
 
 
-def expire(reservation_id, restaurant, *, from_status) -> bool:
-    """System transition to expired, conditional on the status the sweep read."""
+def expire(reservation_id, restaurant, *, from_status, date, time) -> bool:
+    """System transition to expired, conditional on the status, date and time the sweep read."""
     with transaction.atomic():
         changed = Reservation.objects.filter(
-            pk=reservation_id, restaurant=restaurant, status=from_status,
+            pk=reservation_id, restaurant=restaurant, status=from_status, date=date,
+            time=time,
         ).update(status=Status.EXPIRED, updated_at=timezone.now())
         if not changed:
             return False

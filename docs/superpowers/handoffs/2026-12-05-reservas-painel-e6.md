@@ -22,6 +22,11 @@ Este arquivo é novo e descreve o estado atual; o handoff do E5 (`2026-12-05-ia-
 - Reservas existentes não mudam sozinhas quando a configuração muda; a tela do dia marca "Fora das regras atuais".
 - A IA do E5 não mudou: continua só informativa e encaminha pedidos de reserva para a fila.
 
+- Corrigir "Encerrada sem comparecimento" para "Concluída" não confere a capacidade; se estourar, a visão do dia mostra o selo de turno acima da capacidade.
+- Pendente com data já passada permanece até alguém recusar ou cancelar; nada o encerra sozinho.
+- Reserva cujo horário já passou não permite editar o número de pessoas (a alteração é revalidada e `in_past` não é forçável).
+- Pendente aceita `slot_full`, `over_capacity` e `large_group` como "Registrar como pendente"; `too_soon` não. Ao alterar um pendente que continua pendente, só esses três códigos são ignorados; janela, grade e antecedência exigem `force`. "Visto" exige administrador ou gerente. `GET /api/reservations/` sem `date` responde pelo dia de hoje no fuso do restaurante, e `times/` só devolve horários com pelo menos 1 hora de antecedência.
+
 ## Pendências
 
 - **E6 parte 2 (IA e reservas):** IA criando, consultando, alterando e cancelando reservas pelo WhatsApp, identidade por número (RF-RES-019), avisos ao cliente (RF-RES-020 e 029) e cenários C.5 nº 3 a 12. O campo `Reservation.source` (`whatsapp`) e a FK opcional `customer` já existem; o motor de vagas é o mesmo que a IA deve chamar.

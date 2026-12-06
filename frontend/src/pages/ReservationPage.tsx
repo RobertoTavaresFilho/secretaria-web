@@ -54,7 +54,7 @@ export function ReservationPage() {
   const warning = (location.state as { warning?: string | null } | null)?.warning ?? null;
   const [detail, setDetail] = useState<ReservationDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [conflict, setConflict] = useState<(Conflict & { action: ReservationAction }) | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -73,7 +73,7 @@ export function ReservationPage() {
       setDetail(await action(id, name, force ? { force: true } : undefined));
     } catch (e) {
       const c = conflictOf(e);
-      if (c) setConflict(c);
+      if (c) setConflict({ ...c, action: name });
       else setError(e instanceof ApiError ? e.message : "Não foi possível concluir a operação.");
     } finally {
       setBusy(false);
@@ -111,7 +111,7 @@ export function ReservationPage() {
       </dl>
       {error && <p role="alert" className="error">{error}</p>}
       {conflict && (
-        <ConflictPanel conflict={conflict} busy={busy} onForce={() => void run("approve", true)} />
+        <ConflictPanel conflict={conflict} busy={busy} onForce={() => void run(conflict.action, true)} />
       )}
       <p>
         {can.edit && <Link to={`/reservas/${id}/alterar`}>Alterar</Link>}{" "}

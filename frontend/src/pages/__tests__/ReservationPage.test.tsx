@@ -108,6 +108,33 @@ describe("Reserva aberta", () => {
     expect(calls.filter((c) => c.method === "POST")[1].body).toEqual({ force: true });
   });
 
+  it("force re-runs the action that produced the conflict", async () => {
+    let n = 0;
+    const calls = setup(detail(), {
+      "POST /api/reservations/5/complete/": () => {
+        n += 1;
+        return n === 1
+          ? {
+            status: 409,
+            body: {
+              detail: "Conflito.", forceable: true,
+              violations: [{ code: "slot_full", message: "Horário cheio." }],
+            },
+          }
+          : { body: detail({ status: "completed", status_label: "Concluída" }) };
+      },
+    });
+    const user = userEvent.setup();
+    renderApp("/reservas/5");
+    await user.click(await screen.findByRole("button", { name: "Marcar como concluída" }));
+    await user.click(await screen.findByRole("button", { name: "Confirmar mesmo assim" }));
+    await screen.findAllByText("Concluída");
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts.map((c) => c.path)).toEqual([
+      "/api/reservations/5/complete/", "/api/reservations/5/complete/"]);
+    expect(posts[1].body).toEqual({ force: true });
+  });
+
   it("403 shows detail in alert", async () => {
     setup(detail(), {
       "POST /api/reservations/5/complete/": { status: 403, body: { detail: "Sem permissão." } },

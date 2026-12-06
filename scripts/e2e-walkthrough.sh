@@ -281,6 +281,7 @@ check "month summary for the day (52 people)" yes "$(call att GET "/api/reservat
 check "allowed times for the day" yes "$(call att GET "/api/reservations/times/?date=$E6_DAY" > /dev/null; grep -q '"time":"12:00"' "$WORK/last" && echo yes || echo no)"
 check "beta gets 404 on alfa reservation" 404 "$(call adminB GET /api/reservations/$E6_PEND/)"
 check "beta day list is empty" 0 "$(call adminB GET "/api/reservations/?date=$E6_DAY" > /dev/null; grep -c "$RUN" "$WORK/last")"
+check "day list without date answers for today (restaurant time zone)" yes "$(c=$(call att GET /api/reservations/); t=$(TZ=America/Sao_Paulo date +%F); [ "$c" = 200 ] && grep -q "\"date\":\"$t\"" "$WORK/last" && echo yes || echo no)"
 
 rm -rf "$WORK"
 echo "== RESULT: $FAILS failure(s)"

@@ -31,7 +31,8 @@ def _expire(restaurant, now) -> int:
         if datetime.combine(day, at, tzinfo=tz) + tolerance > local_now:
             continue
         try:
-            expired += services.expire(pk, restaurant, from_status=status)
+            expired += services.expire(pk, restaurant, from_status=status, date=day,
+                                       time=at)
         except Exception:
             logger.exception("Reservation expiry failed for reservation id=%s", pk)
     return expired

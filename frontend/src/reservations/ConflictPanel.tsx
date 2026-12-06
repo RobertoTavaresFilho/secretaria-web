@@ -32,6 +32,8 @@ export function ConflictPanel({ conflict, busy, onForce, onPending, pendingLabel
 }
 
 /** "Pending" is only an alternative when every violation is about room or group size. */
+const PENDING_CODES = new Set(["slot_full", "over_capacity", "large_group"]);
+
 export function canGoPending(conflict: Conflict): boolean {
-  return conflict.violations.every((v) => v.code === "slot_full" || v.code === "large_group");
+  return conflict.violations.every((v) => PENDING_CODES.has(v.code));
 }

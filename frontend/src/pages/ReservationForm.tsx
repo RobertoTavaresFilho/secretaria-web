@@ -20,6 +20,7 @@ export function ReservationForm() {
   const [party, setParty] = useState("2");
   const [notes, setNotes] = useState("");
   const [times, setTimes] = useState<TimeOption[]>([]);
+  const [timesLoaded, setTimesLoaded] = useState(false);
   const [loaded, setLoaded] = useState(!editing);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,10 +43,11 @@ export function ReservationForm() {
   }, [editing, id]);
 
   useEffect(() => {
+    setTimesLoaded(false);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { setTimes([]); return undefined; }
     let active = true;
     getTimes(date)
-      .then((d) => { if (active) setTimes(d.times); })
+      .then((d) => { if (active) { setTimes(d.times); setTimesLoaded(true); } })
       .catch(() => { if (active) setTimes([]); });
     return () => { active = false; };
   }, [date]);
@@ -97,6 +99,7 @@ export function ReservationForm() {
           <option value="">Selecione</option>
           {options.map((t) => <option key={t.time} value={t.time}>{timeLabel(t)}</option>)}
         </select>
+        {timesLoaded && times.length === 0 && <p className="muted">Não há horários de reserva nesta data.</p>}
         <label htmlFor="res-party">Pessoas</label>
         <input id="res-party" type="number" min={1} max={100} required value={party}
           onChange={(e) => setParty(e.target.value)} />

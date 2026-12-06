@@ -147,7 +147,7 @@ def _out_of_rules(shifts, interval, r) -> bool:
                                                        + shift.opens_at.minute)
         if offset % interval:
             broken.add("off_grid")
-    return bool(broken - set(r.forced_reasons))
+    return bool(broken - (set(r.forced_reasons) if r.forced else set()))
 
 
 def _counts(request):
@@ -290,9 +290,13 @@ def collection_view(request):
         if wanted not in VALID_STATUSES:
             return _bad("Estado inválido.")
         return _pending_list(request, wanted)
-    day = _parse_date(request.query_params.get("date"))
-    if day is None:
-        return _bad("Informe uma data válida (AAAA-MM-DD).")
+    raw = request.query_params.get("date")
+    if raw is None:
+        day = _local_now(request.user.restaurant).date()
+    else:
+        day = _parse_date(raw)
+        if day is None:
+            return _bad("Informe uma data válida (AAAA-MM-DD).")
     return _day_view(request, day)
 
 
@@ -331,7 +335,8 @@ def times_view(request):
     day = _parse_date(request.query_params.get("date"))
     if day is None:
         return _bad("Informe uma data válida (AAAA-MM-DD).")
-    return Response({"times": availability.allowed_times(request.user.restaurant, day)})
+    return Response({"times": availability.allowed_times(request.user.restaurant, day,
+                                                            now=timezone.now())})
 
 
 @api_view(["GET", "PATCH"])

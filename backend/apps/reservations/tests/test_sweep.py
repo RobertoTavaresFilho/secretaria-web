@@ -119,3 +119,49 @@ def test_sweep_isolates_failing_item(restaurant, tol30):
     a.refresh_from_db(), b.refresh_from_db()
     assert (a.status, b.status) == ("confirmed", "expired")
     assert result["expired"] == 1
+
+
+def test_open_minutes_capped_at_eight_days(restaurant):
+    # Mon 14 22:00-23:00 (60) + Mon 21 12-15 and 19-23 (420); the 28th is beyond 8 days.
+    assert alerts.open_minutes_between(restaurant, at(22, 0),
+                                       at(12, 0, date(2026, 12, 28))) == 60 + 420
+
+
+def test_open_minutes_closed_exception_day_counts_zero(restaurant):
+    from apps.configuration.models import DateException, HoursVersion
+    version = HoursVersion.objects.get(restaurant=restaurant, status="published")
+    DateException.objects.create(version=version, date=DAY, closed=True)
+    end = at(12, 30, date(2026, 12, 21))
+    assert alerts.open_minutes_between(restaurant, at(12, 0), end) == 30
+
+
+def test_alert_isolates_failing_item(restaurant):
+    a = make_reservation(restaurant, DAY, time(20, 0), status="pending")
+    b = make_reservation(restaurant, DAY, time(20, 0), status="pending")
+    Reservation.objects.filter(pk__in=[a.pk, b.pk]).update(created_at=at(19, 0))
+    real = tasks.open_minutes_between
+
+    def flaky(restaurant_, created_at, now):
+        flaky.calls += 1
+        if flaky.calls == 1:
+            raise RuntimeError("boom")
+        return real(restaurant_, created_at, now)
+
+    flaky.calls = 0
+    with mock.patch.object(tasks, "open_minutes_between", side_effect=flaky):
+        result = tasks.sweep(now=at(19, 45))
+    assert result["alerted"] == 1
+    assert Reservation.objects.filter(pending_alerted_at__isnull=False).count() == 1
+
+
+def test_expire_skips_reservation_moved_after_read(restaurant, tol30):
+    from apps.reservations import services
+    r = make_reservation(restaurant, DAY, time(12, 0))
+    old_date, old_time = r.date, r.time
+    Reservation.objects.filter(pk=r.pk).update(time=time(19, 0))
+    assert services.expire(r.pk, restaurant, from_status="confirmed", date=old_date,
+                           time=old_time) is False
+    r.refresh_from_db()
+    assert r.status == "confirmed"
+    assert services.expire(r.pk, restaurant, from_status="confirmed", date=DAY,
+                           time=time(19, 0)) is True

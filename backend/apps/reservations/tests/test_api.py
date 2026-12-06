@@ -78,7 +78,7 @@ def test_pending_list_paginated_all_dates(restaurant, api):
 
 def test_invalid_date_and_month_400(api):
     assert api["admin"].get(BASE, {"date": "2030-13-01"}).status_code == 400
-    assert api["admin"].get(BASE).status_code == 400
+    assert api["admin"].get(BASE, {"date": ""}).status_code == 400
     assert api["admin"].get(BASE + "times/", {"date": "x"}).status_code == 400
     assert api["admin"].get(BASE + "month/", {"month": "2030-13"}).status_code == 400
     assert api["admin"].get(BASE + "month/").status_code == 400
@@ -160,8 +160,9 @@ def test_patch_and_actions_status_codes(restaurant, api, people):
     assert api["attendant"].post(purl + "cancel/").json()["status"] == "cancelled"
     assert api["attendant"].post(purl + "cancel/").status_code == 200
     assert api["attendant"].post(url + "complete/").status_code == 400  # future day
-    assert api["attendant"].post(url + "seen/").status_code == 409
+    assert api["manager"].post(url + "seen/").status_code == 409
     other = make_reservation(restaurant, DAY, time(12, 0), 9, large_group_alert=True)
+    assert api["attendant"].post(f"{BASE}{other.pk}/seen/").status_code == 403
     seen = api["manager"].post(f"{BASE}{other.pk}/seen/")
     assert seen.status_code == 200 and seen.json()["large_group_seen"] is True
     past = make_reservation(restaurant, date(2020, 1, 6), time(12, 0), 2)
@@ -285,3 +286,39 @@ def test_other_restaurant_excluded_from_month_list_and_counts(restaurant, api):
     assert all(d["people"] == 0 and d["pending"] == 0 for d in month)
     listed = api["admin"].get(BASE, {"status": "pending"}).json()
     assert listed["results"] == [] and listed["counts"]["pending"] == 0
+
+
+def test_day_view_without_date_is_restaurant_local_today(restaurant, api):
+    from zoneinfo import ZoneInfo
+
+    from django.utils import timezone
+    today = timezone.now().astimezone(ZoneInfo(restaurant.timezone)).date()
+    response = api["attendant"].get(BASE)
+    assert response.status_code == 200 and response.json()["date"] == today.isoformat()
+
+
+def test_force_and_to_pending_accept_only_json_true(restaurant, api):
+    payload = body(time="12:10", party_size=11)
+    for value in ("true", 1, None, "1"):
+        r = api["manager"].post(BASE, {**payload, "force": value}, format="json")
+        assert r.status_code == 409, value
+        r = api["attendant"].post(BASE, {**payload, "to_pending": value}, format="json")
+        assert r.status_code == 409, value
+    assert Reservation.objects.count() == 0
+    ok = api["attendant"].post(BASE, {**body(party_size=11), "to_pending": True},
+                               format="json")
+    assert ok.status_code == 201 and ok.json()["status"] == "pending"
+    pending = make_reservation(restaurant, DAY, time(12, 0), 11, status="pending")
+    url = f"{BASE}{pending.pk}/approve/"
+    assert api["manager"].post(url, {"force": "true"}, format="json").status_code == 409
+    assert api["manager"].post(url, {"force": True}, format="json").status_code == 200
+
+
+def test_times_endpoint_hides_past_and_too_soon_slots(restaurant, api):
+    from datetime import datetime
+    from unittest import mock
+    from zoneinfo import ZoneInfo
+    now = datetime(2030, 1, 7, 11, 30, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    with mock.patch("apps.reservations.api.views.timezone.now", return_value=now):
+        times = api["admin"].get(BASE + "times/", {"date": DAY.isoformat()}).json()["times"]
+    assert [t["time"] for t in times] == ["12:30", "19:00", "19:15", "19:30"]
