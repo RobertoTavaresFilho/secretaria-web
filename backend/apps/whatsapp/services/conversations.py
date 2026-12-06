@@ -100,9 +100,13 @@ def permissions_for(conversation, user) -> dict:
 def route_inbound(conversation, message) -> bool:
     """Decide what to do with an inbound message. Returns True if the state changed.
 
-    E5 REPLACEMENT POINT: this is where the AI takes over. Today there is no automatic
-    answer, so every message that reaches an automation/closed conversation goes to a human.
+    Assistant not active: every message that reaches an automation/closed conversation goes
+    to a human (E4). Active: see `_route_assistant`.
     """
+    from apps.assistant.availability import assistant_active
+
+    if assistant_active(conversation.restaurant):
+        return _route_assistant(conversation, message)
     reason = REASONS_BY_KIND.get(message.kind, REASON_NO_AUTOMATION)
     origin = [S.AUTOMATION, S.CLOSED]
     previous = conversation.status
@@ -116,6 +120,64 @@ def route_inbound(conversation, message) -> bool:
         _record(conversation, Kind.HANDOFF, None, previous, S.WAITING_HUMAN, reason=reason,
                 reason_code=message.kind)
     return True
+
+
+def _after_commit(function, *args):
+    transaction.on_commit(lambda: function(*args))
+
+
+def _route_assistant(conversation, message) -> bool:
+    from apps.assistant import services
+
+    changed = False
+    with transaction.atomic():
+        if Conversation.objects.filter(pk=conversation.pk, status=S.CLOSED).update(
+                status=S.AUTOMATION, assigned_to=None, alert_level=0, waiting_since=None,
+                handoff_reason=""):
+            conversation.refresh_from_db()
+            _record(conversation, Kind.REOPENED, None, S.CLOSED, S.AUTOMATION)
+            changed = True
+        status = Conversation.objects.values_list("status", flat=True).get(pk=conversation.pk)
+        if status == S.AUTOMATION:
+            if message.kind == Message.Kind.TEXT:
+                _after_commit(services.schedule_answer, conversation.pk, message.pk)
+            elif message.kind == Message.Kind.AUDIO:
+                _after_commit(services.schedule_transcription, message.pk)
+        elif message.kind == Message.Kind.AUDIO:
+            _after_commit(services.schedule_transcription, message.pk)
+    if status != S.AUTOMATION or message.kind in (Message.Kind.TEXT, Message.Kind.AUDIO):
+        return changed
+    if message.kind == Message.Kind.OTHER:
+        reason = "Sem resposta na base"
+    else:
+        reason = REASONS_BY_KIND[message.kind]
+    from apps.whatsapp.models import WhatsAppConnection
+
+    conversation.refresh_from_db()
+    connection = WhatsAppConnection.objects.filter(restaurant=conversation.restaurant).first()
+    notice = services.media_notice(conversation, connection, message.kind)
+    return hand_off(conversation.pk, reason, notice) or changed
+
+
+def _answer_pending(conversation) -> None:
+    """After a return to automation: answer the customer's last message if it is still open.
+    Only text, or audio already transcribed; other kinds were seen by staff and the next
+    message routes normally.
+    Call inside the transaction; the task is queued after the commit."""
+    from apps.assistant import services
+    from apps.assistant.availability import assistant_active
+
+    if not assistant_active(conversation.restaurant):
+        return
+    last = Message.objects.filter(conversation_id=conversation.pk).order_by("-id").first()
+    answerable = last is not None and (
+        last.kind == Message.Kind.TEXT
+        or (last.kind == Message.Kind.AUDIO and (last.transcript or "").strip()))
+    if (not answerable or last.direction != Message.Direction.INBOUND
+            or conversation.last_inbound_at is None
+            or timezone.now() - conversation.last_inbound_at > outbound.WINDOW):
+        return
+    _after_commit(services.schedule_answer, conversation.pk, last.pk)
 
 
 def assume(conversation_id, user) -> Conversation:
@@ -178,6 +240,8 @@ def _leave_human(conversation_id, user, kind, new_status, extra) -> Conversation
             raise ConversationConflict(STATE_CHANGED)
         conversation.refresh_from_db()
         _record(conversation, kind, user, previous, new_status)
+        if kind == Kind.RETURNED:
+            _answer_pending(conversation)
     return conversation
 
 
@@ -236,6 +300,7 @@ def auto_return(conversation_id, seen_activity) -> bool:
             return False
         conversation = Conversation.objects.get(pk=conversation_id)
         _record(conversation, Kind.AUTO_RETURNED, None, S.HUMAN, S.AUTOMATION)
+        _answer_pending(conversation)
     return True
 
 
@@ -272,3 +337,35 @@ def sweep_inactive(now=None) -> dict:
         except Exception:
             logger.exception("Sweep failed for conversation id=%s", pk)
     return {"alerted": alerted, "returned": returned}
+
+
+def hand_off(conversation_id: int, reason: str, notice: str) -> bool:
+    """Automation gives up: move to the queue and tell the customer. False if not in automation."""
+    with transaction.atomic():
+        changed = Conversation.objects.filter(pk=conversation_id, status=S.AUTOMATION).update(
+            status=S.WAITING_HUMAN, handoff_reason=reason, waiting_since=timezone.now(),
+            alert_level=0, assigned_to=None)
+        if not changed:
+            return False
+        conversation = Conversation.objects.select_related("restaurant").get(pk=conversation_id)
+        _record(conversation, Kind.HANDOFF, None, S.AUTOMATION, S.WAITING_HUMAN, reason=reason,
+                reason_code=reason)
+        outbound.queue_text(conversation, notice)
+    return True
+
+
+def deliver_assistant_reply(conversation_id: int, text: str,
+                            trigger_message_id: int) -> Message | None:
+    """Queue the automatic answer only if the conversation is still in automation and no
+    newer inbound message arrived (that message's own run answers instead)."""
+    with transaction.atomic():
+        # Lock only the conversation row (never the restaurant): of=("self",).
+        conversation = (Conversation.objects.select_for_update(of=("self",))
+                        .filter(pk=conversation_id).first())
+        if conversation is None or conversation.status != S.AUTOMATION:
+            return None
+        if Message.objects.filter(conversation_id=conversation_id,
+                                  direction=Message.Direction.INBOUND,
+                                  pk__gt=trigger_message_id).exists():
+            return None
+        return outbound.queue_text(conversation, text)

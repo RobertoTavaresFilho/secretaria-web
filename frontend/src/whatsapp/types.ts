@@ -9,6 +9,8 @@ export interface WhatsAppConnection {
   welcome_configured: boolean;
   /** IANA zone of the restaurant: instants are shown in it, not in the browser's zone. */
   timezone: string;
+  assistant_enabled: boolean;
+  assistant_available: boolean;
 }
 
 export type MessageKind = "text" | "audio" | "image" | "document" | "location" | "sticker" | "other";
@@ -24,6 +26,8 @@ export interface WhatsAppMessage {
   created_at: string;
   status: MessageStatus;
   failure_reason: string;
+  /** Audio transcript; empty when there is none. */
+  transcript: string;
 }
 
 export interface MessagesPage {

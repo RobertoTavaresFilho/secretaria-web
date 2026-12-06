@@ -15,7 +15,7 @@ function message(id: number, extra: Record<string, unknown> = {}) {
   return {
     id, direction: "inbound", kind: "text", text: `Mensagem ${id}`, is_welcome: false,
     contact: "5511900000001", created_at: "2026-12-05T15:30:00Z", status: "received",
-    failure_reason: "", sent_by_name: "", ...extra,
+    failure_reason: "", sent_by_name: "", transcript: "", ...extra,
   };
 }
 
@@ -225,5 +225,18 @@ describe("Conversa aberta", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     expect(gets).toBe(typing);
     expect(screen.getByRole("textbox", { name: "Resposta" })).toHaveValue("rascunho");
+  });
+
+  it("shows the audio transcript under the label", async () => {
+    mockApi({
+      ...csrfRoute, ...listRoute,
+      "GET /api/auth/me/": { body: attendantUser },
+      "GET /api/whatsapp/conversations/1/": { body: detail({
+        messages: [message(1, { kind: "audio", text: "", transcript: "quero uma mesa" })],
+      }) },
+    });
+    renderApp("/conversas/1");
+    expect(await screen.findByText("Áudio recebido")).toBeInTheDocument();
+    expect(screen.getByText("Transcrição: quero uma mesa")).toBeInTheDocument();
   });
 });

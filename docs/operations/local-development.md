@@ -13,7 +13,7 @@
 3. Acesse o frontend em `http://localhost:5173` e a API em `http://localhost:8000/api/health/`.
 4. Para encerrar, use `docker compose down`. Os dados do PostgreSQL e Redis permanecem nos volumes locais.
 
-O Compose sobe também o `worker` e o `beat` do Celery (ver a seção de WhatsApp). Ele aguarda o healthcheck do PostgreSQL e do Redis antes de iniciar o backend. O backend aplica migrações no início. O Vite encaminha `/api` para o serviço Django. O Compose usa um banco persistente; os testes unitários usam SQLite em memória quando `DB_HOST` não está definido.
+O Compose sobe também o `worker`, o `transcriber` e o `beat` do Celery (ver as seções de WhatsApp e de respostas automáticas). Ele aguarda o healthcheck do PostgreSQL e do Redis antes de iniciar o backend. O backend aplica migrações no início. O Vite encaminha `/api` para o serviço Django. O Compose usa um banco persistente; os testes unitários usam SQLite em memória quando `DB_HOST` não está definido.
 
 ## Criar um restaurante e o primeiro administrador
 
@@ -37,9 +37,10 @@ Com a stack no ar, `bash scripts/e2e-walkthrough.sh` percorre pelo proxy do Vite
 - eventos de auditoria, sem senha registrada;
 - WhatsApp (E3): conexão do Alfa com o token fake (`connecting`), boas-vindas configurada pelo administrador, POST assinado no webhook (status `active`, mensagem recebida e boas-vindas enviada, processadas pelo worker), reenvio do mesmo POST sem duplicar mensagens, assinatura errada ou ausente com 403, desafio de verificação, gerente lendo (200) e recebendo 403 ao editar ou desconectar, Beta com `not_connected` e lista vazia, desconexão mantendo o histórico;
 - conversas e atendimento humano (E4): um atendente é convidado e entra; uma mensagem de cliente (webhook assinado) deixa a conversa em `waiting_human` e `counts.waiting_human` fica maior ou igual a 1; o atendente assume (200) e o gerente recebe 409 ao tentar assumir; o atendente responde (201) e a mensagem fica `sent` no cliente simulado; o gerente transfere para si (200) e a resposta do atendente passa a receber 409; o gerente conclui e uma nova mensagem do cliente devolve a conversa a `waiting_human`; o admin do Beta recebe 404 na conversa do Alfa e não vê o contato na lista;
+- respostas automáticas da IA (E5, modo falso): o gerente recebe 403 ao ligar a IA e o administrador consegue (200); uma mensagem de texto recebe "Resposta automática de teste." (pendente e depois enviada); "Quero um atendente" deixa a conversa em `waiting_human` com o motivo "Cliente pediu atendente" e o aviso enviado; um áudio recebe a transcrição "Transcrição de teste." e a resposta automática; o Beta continua sem mensagens, sem conversas e com 404 na conversa do Alfa;
 - configuração operacional (E2): regras de reserva (publicação recusada com campos faltando e aceita depois), horários com dois períodos retornados como `HH:MM`, cardápio com item com preço e item sem preço, gerente lendo o cardápio publicado e recebendo 403 ao criar rascunho, restaurante Beta com `published: null` e `reservations_enabled: true` apenas no Alfa.
 
-Verificado em 05/12/2026: 0 falhas (E0/E1, E2, E3 e E4). Requer bash (Git Bash no Windows), `curl` e `openssl`. A seção do E4 reconecta o Alfa com outro `phone_number_id` (a seção do E3 termina desconectando) e usa um cliente novo a cada execução (número derivado do horário). As seções do WhatsApp chamam o webhook direto no backend (`localhost:8000`), assinado com o segredo de desenvolvimento, e espera o worker com tentativas de até cerca de 20 segundos. O login tem limite de 10 por minuto por endereço: rodar o roteiro várias vezes seguidas pode causar falhas por HTTP 429; aguarde cerca de um minuto entre as execuções.
+Verificado em 05/12/2026: 0 falhas (E0/E1, E2, E3, E4 e E5). Requer bash (Git Bash no Windows), `curl` e `openssl`. A seção do E5 reaproveita a conexão do E4 e a sessão do administrador, do gerente e do Beta (sem novos logins), com um cliente novo por cenário. A seção do E4 reconecta o Alfa com outro `phone_number_id` (a seção do E3 termina desconectando) e usa um cliente novo a cada execução (número derivado do horário). As seções do WhatsApp chamam o webhook direto no backend (`localhost:8000`), assinado com o segredo de desenvolvimento, e espera o worker com tentativas de até cerca de 20 segundos. O login tem limite de 10 por minuto por endereço: rodar o roteiro várias vezes seguidas pode causar falhas por HTTP 429; aguarde cerca de um minuto entre as execuções.
 
 ## Testes do backend contra o PostgreSQL do Compose
 
@@ -206,15 +207,68 @@ O beat agenda `apps.whatsapp.tasks.sweep_conversations` a cada 60 segundos (entr
 
 - aos 30 minutos, alerta de nível 1 (visível para o responsável);
 - aos 60 minutos, alerta de nível 2 (visível para toda a equipe);
-- às 2 horas, devolução automática: a conversa volta para Automação ativa (aba Automáticas) e perde o responsável. Enquanto não houver resposta automática (E5), ela só volta para a fila quando o cliente escrever de novo.
+- às 2 horas, devolução automática: a conversa volta para Automação ativa (aba Automáticas) e perde o responsável. Com a IA ligada, a mensagem seguinte do cliente é respondida pela automação; com a IA desligada, ela só volta para a fila quando o cliente escrever de novo.
 
 Se o beat ou o worker estiverem parados, os alertas e a devolução ficam atrasados, mas nada se perde; a varredura seguinte aplica o que estiver vencido. Rode um único `beat` por ambiente. Para conferir: `docker compose logs beat worker --tail 50`.
 
 ### O que a equipe vê
 
 - **Menu Conversas** (admin, gerente e atendente): caixa de entrada com abas "Aguardando atendimento" e "Em atendimento", contadores e alertas. A lista é atualizada por consulta periódica (sem websocket), de modo que uma mudança pode levar alguns segundos para aparecer.
-- **Estados:** Automação ativa, Aguardando atendimento, Em atendimento e Concluída. Hoje não há resposta automática: toda mensagem de cliente que chega a uma conversa em automação ou concluída vai para "Aguardando atendimento", com o motivo (por exemplo, mídia ou texto sem automação). Uma conversa concluída é reaberta por nova mensagem do cliente.
+- **Estados:** Automação ativa, Aguardando atendimento, Em atendimento e Concluída. Com a IA desligada, toda mensagem de cliente que chega a uma conversa em automação ou concluída vai para "Aguardando atendimento", com o motivo (por exemplo, mídia ou texto sem automação); com a IA ligada, ver a seção de respostas automáticas. Uma conversa concluída é reaberta por nova mensagem do cliente.
 - **Ações:** assumir, responder, concluir e devolver à automação. Admin e gerente também transferem para si e concluem ou devolvem a conversa de outra pessoa. Quem perde uma corrida (duas pessoas assumindo ao mesmo tempo) vê a mensagem "outra pessoa já assumiu"; nenhuma resposta é perdida.
 - **Janela de 24 h:** a resposta pelo painel só sai em até 24 h da última mensagem do cliente; fora disso o painel avisa e só permite responder depois de uma nova mensagem.
 - **Histórico:** cada mudança de estado registra quem fez e quando (assumiu, transferiu, concluiu, devolveu, devolução automática).
 - **Privacidade:** o conteúdo das mensagens não vai para logs nem para a auditoria; só o tipo do evento e os ids.
+
+## Respostas automáticas da IA (E5)
+
+### Como funciona
+
+Quando a IA está ligada para o restaurante, cada mensagem de cliente numa conversa em Automação ativa é respondida pelo assistente. A resposta é montada pelo `worker` (Celery) com a Messages API da Anthropic: o contexto é a base publicada em Configuração (cardápio, horários, regras de reserva e base de conhecimento) mais as últimas mensagens das últimas 24 h. O assistente só usa o que está publicado; sem resposta na base, ele encaminha para um funcionário. Reservas não são feitas pela IA (E6): o pedido vai para a fila com o motivo "Pedido de reserva".
+
+### Variáveis (`.env`)
+
+- `ANTHROPIC_API_KEY`: chave da Anthropic. Nunca versione. Sem chave (e sem `ASSISTANT_FAKE`), o interruptor fica indisponível e mostra "Respostas automáticas indisponíveis neste servidor."
+- `ASSISTANT_MODEL`: modelo usado (padrão `claude-opus-5-5`; trocável sem mudar o código).
+- `ASSISTANT_FAKE`: `true` troca a Anthropic e o Whisper por simulações. O `compose.yaml` já define `true` em `backend`, `worker` e `transcriber` para o desenvolvimento local (como `WHATSAPP_FAKE_GRAPH`), então o roteiro ponta a ponta roda sem chave e sem carregar o modelo de voz. `config.settings.production` recusa `ASSISTANT_FAKE=true`.
+- `WHISPER_MODEL`: modelo de transcrição (padrão `small`). É baixado na construção da imagem do `transcriber` (argumento de build `WHISPER_MODEL` no `compose.yaml`), não em tempo de execução.
+
+### Como ligar a IA
+
+1. Publique em Configuração o que o assistente pode usar: horários, cardápio, base de conhecimento e, se houver, regras de reserva.
+2. Na tela WhatsApp, o administrador liga "Respostas automáticas (IA)". O gerente e o atendente não alteram o interruptor (403). Ligar e desligar fica na auditoria.
+3. Antes de ligar com uma base real, rode a avaliação (abaixo).
+
+Para desligar, use o mesmo interruptor: as conversas passam a seguir o fluxo do E4 (tudo vai para "Aguardando atendimento").
+
+### Serviço `transcriber`
+
+Áudios são transcritos no nosso servidor com Whisper (modelo pequeno, CPU, português); o áudio não sai da plataforma e é apagado logo após a transcrição, ficando só o texto. O serviço `transcriber` do `compose.yaml` é um `worker` Celery dedicado à fila `transcription` (`celery -A config worker -Q transcription -c 1`), com a mesma imagem do backend e o modelo embutido. O `worker` comum não consome essa fila: se o `transcriber` estiver parado, os áudios ficam esperando e a conversa só avança quando ele voltar. Áudio acima de 2 minutos, falha de download ou transcrição vazia envia o aviso "Áudio sem transcrição" e encaminha a conversa.
+
+### Custo e limite de uso
+
+Cada resposta é uma chamada paga à Anthropic (estimativa de cerca de US$ 10 por mês no piloto). O cache de prompt reduz o custo da parte estável. Limite provisório (até a DP-017): no máximo 20 respostas automáticas por conversa na última hora; a 21ª encaminha com o motivo "Limite de respostas automáticas". Cada execução fica em `AssistantRun` (resultado, ferramentas, modelo, tokens e id da requisição, sem conteúdo de mensagens), o que permite consultar o consumo por restaurante.
+
+### Comando de avaliação
+
+```powershell
+docker compose exec -e ASSISTANT_FAKE=false -e ANTHROPIC_API_KEY=<chave> backend python manage.py run_assistant_scenarios
+docker compose exec -e ASSISTANT_FAKE=false -e ANTHROPIC_API_KEY=<chave> backend python manage.py run_assistant_scenarios --only pede_atendente
+```
+
+Substitua `<chave>` pela sua chave só na linha de comando; nunca a grave em arquivos versionados. Cada execução completa faz várias chamadas pagas à Anthropic e gera custo. O `compose.yaml` define `ASSISTANT_FAKE` como `true` por padrão (variável do ambiente do host pode sobrescrever) e repassa `ANTHROPIC_API_KEY` quando existir; os `-e` acima valem só para esse comando.
+
+O comando chama a API real da Anthropic e **gera custo** (ele avisa na primeira linha). Recusa rodar sem `ANTHROPIC_API_KEY` ou com `ASSISTANT_FAKE` ligado, e por isso o comando acima passa os dois valores. Ele cria um restaurante de exemplo (cardápio, horários com um feriado fechado, base de conhecimento) numa transação que é revertida ao final: nada fica no banco. Imprime uma linha por cenário (`OK` ou `FALHOU` com o motivo, sem o texto da resposta), o total, e sai com código 1 se algum cenário falhar. Cobre, entre outros, preço fora do cardápio, desconto, preço publicado, horário de feriado e de amanhã, endereço, pedido de atendente, reclamação, pedido de reserva, tentativa de injeção de instruções, dados de outros clientes e assunto fora do restaurante. Os testes automatizados usam um cliente falso e nunca chamam a API.
+
+### O que a equipe vê
+
+- Na conversa, as respostas automáticas aparecem como mensagens do assistente (sem funcionário responsável), com o mesmo status de envio das demais.
+- Áudios mostram a transcrição abaixo do rótulo "Áudio".
+- Quando o assistente encaminha, a conversa vai para "Aguardando atendimento" com o motivo (por exemplo, "Cliente pediu atendente", "Pedido de reserva", "Reclamação ou situação sensível", "Sem resposta na base", "Outro assunto", "Áudio sem transcrição", "Limite de respostas automáticas" ou "Falha na resposta automática"), e o cliente recebe um aviso fixo em português; o texto do aviso não é escrito pelo modelo.
+- Imagem, documento, localização e figurinha seguem para a fila com o motivo por tipo e um aviso fixo ao cliente; a IA não interpreta o conteúdo.
+- Depois que um funcionário assume a conversa, a IA não responde mais; ao devolver à automação, ela volta a responder.
+- **Privacidade:** o conteúdo das mensagens não vai para logs nem para a auditoria. Para a Anthropic vão apenas o texto das últimas mensagens (últimas 24 h, com transcrições) e o nome do perfil do WhatsApp; nunca o telefone, o `wa_id` ou dados de outros clientes.
+
+### Boas-vindas e respostas automáticas
+
+Com as respostas automáticas ligadas, a apresentação da IA substitui a mensagem de boas-vindas (ela não é enviada nesse caso); a tela avisa isso. Se a conexão do WhatsApp estiver desconectada ou com falha, a IA fica inativa e vale o comportamento da E4 (fila e boas-vindas), mesmo com o interruptor ligado.

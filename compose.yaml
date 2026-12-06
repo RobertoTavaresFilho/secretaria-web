@@ -32,6 +32,9 @@ services:
       DB_HOST: db
       REDIS_URL: redis://redis:6379/0
       WHATSAPP_FAKE_GRAPH: "true"
+      # Local development default: scripted assistant (override with ASSISTANT_FAKE=false).
+      ASSISTANT_FAKE: ${ASSISTANT_FAKE:-true}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
     ports:
       - "8000:8000"
@@ -49,7 +52,31 @@ services:
       DB_HOST: db
       REDIS_URL: redis://redis:6379/0
       WHATSAPP_FAKE_GRAPH: "true"
+      # Local development default: scripted assistant (override with ASSISTANT_FAKE=false).
+      ASSISTANT_FAKE: ${ASSISTANT_FAKE:-true}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     command: celery -A config worker -l info
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  transcriber:
+    build:
+      context: ./backend
+      args:
+        WHISPER_MODEL: small
+    env_file: .env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DB_HOST: db
+      REDIS_URL: redis://redis:6379/0
+      WHATSAPP_FAKE_GRAPH: "true"
+      # Local development default: scripted assistant (override with ASSISTANT_FAKE=false).
+      ASSISTANT_FAKE: ${ASSISTANT_FAKE:-true}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    command: celery -A config worker -Q transcription -c 1 -l info
     depends_on:
       db:
         condition: service_healthy

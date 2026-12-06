@@ -41,6 +41,7 @@ function MessageItem({ message, formatter }: { message: ConversationMessage; for
       {!inbound && (
         <> <span className="muted">{message.sent_by_name ? `por ${message.sent_by_name}` : "Automática"}</span></>
       )}
+      {message.transcript && <div className="muted">{`Transcrição: ${message.transcript}`}</div>}
       {message.is_welcome && <> <span className="badge">Boas-vindas</span></>}
       {delivery && <> <span className="muted">{delivery}</span></>}
     </li>

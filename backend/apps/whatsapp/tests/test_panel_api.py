@@ -47,7 +47,8 @@ def test_get_without_connection(people, client_for):
     assert response.json() == {"status": "not_connected", "display_phone": None,
                                "failure_reason": "", "assistant_name": "",
                                "welcome_message": "", "welcome_configured": False,
-                               "timezone": "America/Sao_Paulo"}
+                               "timezone": "America/Sao_Paulo",
+                               "assistant_enabled": False, "assistant_available": False}
     assert client_for(people["admin"]).patch(
         BASE + "settings/", {"assistant_name": "X"}, format="json").status_code == 404
     assert client_for(people["admin"]).post(BASE + "disconnect/").status_code == 404
@@ -106,7 +107,8 @@ def test_messages_paginated_newest_first_and_masked(people, client_for):
     assert first["results"][1]["text"] == "m30"
     assert first["results"][1]["contact"] == "+55 85 9....-1234"
     assert set(first["results"][0]) == {"id", "direction", "kind", "text", "is_welcome", "contact",
-                                        "created_at", "status", "failure_reason"}
+                                        "created_at", "status", "failure_reason",
+                                        "transcript"}
     second = client.get(BASE + "messages/?page=2").json()
     assert len(second["results"]) == 2
     assert second["next_page"] is None

@@ -2,6 +2,8 @@ from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.assistant.availability import assistant_available
+from apps.audit.models import AuditEvent
 from apps.audit.services import record_event
 from apps.tenants.permissions import CanManageRestaurantSettings, CanViewConfiguration
 from apps.whatsapp.models import Message, WhatsAppConnection
@@ -11,12 +13,14 @@ from apps.whatsapp.services import mask_phone
 PAGE_SIZE = 30
 MAX_PAGE = 10_000
 NOT_CONNECTED = {"detail": "O WhatsApp ainda não foi conectado."}
+ASSISTANT_UNAVAILABLE = {"detail": "Respostas automáticas indisponíveis neste servidor."}
 
 
 class SettingsSerializer(serializers.Serializer):
     assistant_name = serializers.CharField(max_length=60, required=False, allow_blank=True)
     welcome_message = serializers.CharField(max_length=1000, required=False, allow_blank=True,
                                             trim_whitespace=False)
+    assistant_enabled = serializers.BooleanField(required=False)
 
 
 def _connection_payload(connection, restaurant):
@@ -24,7 +28,8 @@ def _connection_payload(connection, restaurant):
     if connection is None:
         return {"status": "not_connected", "display_phone": None, "failure_reason": "",
                 "assistant_name": "", "welcome_message": "", "welcome_configured": False,
-                "timezone": restaurant.timezone}
+                "timezone": restaurant.timezone, "assistant_enabled": False,
+                "assistant_available": assistant_available()}
     return {
         "status": connection.status,
         "display_phone": connection.display_phone or None,
@@ -33,6 +38,8 @@ def _connection_payload(connection, restaurant):
         "welcome_message": connection.welcome_message,
         "welcome_configured": bool(connection.welcome_message.strip()),
         "timezone": restaurant.timezone,
+        "assistant_enabled": connection.assistant_enabled,
+        "assistant_available": assistant_available(),
     }
 
 
@@ -55,6 +62,17 @@ def settings_view(request):
     serializer = SettingsSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
+    toggle = data.get("assistant_enabled")
+    if toggle is not None:
+        if request.user.role != request.user.Role.ADMIN:
+            record_event(actor=request.user, tenant=request.user.restaurant,
+                         action="authorization.denied", result=AuditEvent.Result.DENIED,
+                         metadata={"permission": "assistant_toggle", "method": request.method})
+            return Response(
+                {"detail": "Apenas o administrador pode alterar as respostas automáticas."},
+                status=status.HTTP_403_FORBIDDEN)
+        if toggle and not assistant_available():
+            return Response(ASSISTANT_UNAVAILABLE, status=status.HTTP_400_BAD_REQUEST)
     if data:
         for field, value in data.items():
             setattr(connection, field, value)
@@ -62,6 +80,11 @@ def settings_view(request):
         record_event(actor=request.user, tenant=request.user.restaurant,
                      action="whatsapp.settings_updated", target_type="whatsapp_connection",
                      target_id=connection.pk, metadata={"fields": sorted(data)})
+        if toggle is not None:
+            record_event(actor=request.user, tenant=request.user.restaurant,
+                         action="whatsapp.assistant_enabled" if toggle
+                         else "whatsapp.assistant_disabled",
+                         target_type="whatsapp_connection", target_id=connection.pk)
     return Response(_connection_payload(connection, request.user.restaurant))
 
 
@@ -85,6 +108,7 @@ def _message_payload(message):
         "direction": message.direction,
         "kind": message.kind,
         "text": message.text,
+        "transcript": message.transcript,
         "is_welcome": message.is_welcome,
         "contact": customer.profile_name or mask_phone(customer.wa_id),
         "created_at": message.created_at,
