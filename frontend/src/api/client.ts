@@ -19,11 +19,14 @@ export class ApiError extends Error {
    * rejections), or every message of a DRF field-error body, however deeply nested.
    */
   readonly errors: string[];
+  /** Parsed response body, for callers that need extra fields (e.g. 409 violations). */
+  readonly data: unknown;
 
-  constructor(status: number, message: string, errors: string[] = []) {
+  constructor(status: number, message: string, errors: string[] = [], data: unknown = null) {
     super(message);
     this.status = status;
     this.errors = errors;
+    this.data = data;
   }
 }
 
@@ -84,7 +87,7 @@ export async function api<T>(path: string, options: { method?: Method; body?: un
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const { message, errors } = errorDetail(data);
-    throw new ApiError(response.status, message ?? "Não foi possível concluir a operação.", errors);
+    throw new ApiError(response.status, message ?? "Não foi possível concluir a operação.", errors, data);
   }
   return data as T;
 }

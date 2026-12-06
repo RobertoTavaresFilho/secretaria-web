@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { POLL_INTERVAL_MS } from "../conversations/api";
 import type {
-  Counts, DayView, MonthDay, PendingPage, ReservationAction, ReservationBody, ReservationDetail,
-  TimeOption,
+  Conflict, Counts, DayView, MonthDay, PendingPage, ReservationAction, ReservationBody, ReservationDetail,
+  TimeOption, Violation,
 } from "./types";
 
 const BASE = "/api/reservations/";
@@ -66,4 +66,16 @@ export function useReservationCounts(enabled: boolean): Counts | null {
   }, [enabled]);
 
   return enabled ? counts : null;
+}
+
+/** The 409 body of a rule conflict ({detail, violations, forceable}), or null for any other error. */
+export function conflictOf(err: unknown): Conflict | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  const data = err.data as { violations?: unknown; forceable?: unknown } | null;
+  if (!data || !Array.isArray(data.violations) || data.violations.length === 0) return null;
+  return {
+    detail: err.message,
+    violations: data.violations as Violation[],
+    forceable: data.forceable === true,
+  };
 }

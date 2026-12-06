@@ -11,6 +11,8 @@ import { ConversationPage } from "./pages/ConversationPage";
 import { ConversationsPage } from "./pages/ConversationsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MenuPage } from "./pages/MenuPage";
+import { ReservationForm } from "./pages/ReservationForm";
+import { ReservationPage } from "./pages/ReservationPage";
 import { ReservationsPage } from "./pages/ReservationsPage";
 import { ReservationRulesPage } from "./pages/ReservationRulesPage";
 import { RestaurantProfilePage } from "./pages/RestaurantProfilePage";
@@ -107,6 +109,12 @@ export function AppRoutes() {
             element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ConversationPage /></ProtectedRoute>} />
           <Route path="/reservas"
             element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ReservationsPage /></ProtectedRoute>} />
+          <Route path="/reservas/nova"
+            element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ReservationForm /></ProtectedRoute>} />
+          <Route path="/reservas/:id/alterar"
+            element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ReservationForm /></ProtectedRoute>} />
+          <Route path="/reservas/:id"
+            element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ReservationPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

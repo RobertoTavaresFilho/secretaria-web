@@ -23,6 +23,8 @@ export interface ReservationItem {
 
 export interface Violation { code: string; message: string }
 
+export interface Conflict { detail: string; violations: Violation[]; forceable: boolean }
+
 export interface ReservationEventItem {
   kind: string;
   actor_name: string | null;
