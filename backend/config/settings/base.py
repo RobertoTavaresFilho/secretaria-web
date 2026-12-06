@@ -171,4 +171,8 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.whatsapp.tasks.sweep_conversations",
         "schedule": 60.0,
     },
+    "reservations-sweep": {
+        "task": "reservations.sweep",
+        "schedule": 60.0,
+    },
 }

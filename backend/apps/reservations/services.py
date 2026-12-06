@@ -354,3 +354,16 @@ def duplicate_warning(restaurant, contact_phone, day, exclude_id=None) -> str | 
     if first is None:
         return None
     return f"Este telefone já tem uma reserva neste dia às {first.time.strftime('%H:%M')}."
+
+
+def expire(reservation_id, restaurant, *, from_status) -> bool:
+    """System transition to expired, conditional on the status the sweep read."""
+    with transaction.atomic():
+        changed = Reservation.objects.filter(
+            pk=reservation_id, restaurant=restaurant, status=from_status,
+        ).update(status=Status.EXPIRED, updated_at=timezone.now())
+        if not changed:
+            return False
+        reservation = Reservation.objects.get(pk=reservation_id)
+        _event(None, restaurant, reservation, Kind.EXPIRED, from_status, Status.EXPIRED)
+    return True
