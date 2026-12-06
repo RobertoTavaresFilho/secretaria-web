@@ -38,9 +38,10 @@ Com a stack no ar, `bash scripts/e2e-walkthrough.sh` percorre pelo proxy do Vite
 - WhatsApp (E3): conexão do Alfa com o token fake (`connecting`), boas-vindas configurada pelo administrador, POST assinado no webhook (status `active`, mensagem recebida e boas-vindas enviada, processadas pelo worker), reenvio do mesmo POST sem duplicar mensagens, assinatura errada ou ausente com 403, desafio de verificação, gerente lendo (200) e recebendo 403 ao editar ou desconectar, Beta com `not_connected` e lista vazia, desconexão mantendo o histórico;
 - conversas e atendimento humano (E4): um atendente é convidado e entra; uma mensagem de cliente (webhook assinado) deixa a conversa em `waiting_human` e `counts.waiting_human` fica maior ou igual a 1; o atendente assume (200) e o gerente recebe 409 ao tentar assumir; o atendente responde (201) e a mensagem fica `sent` no cliente simulado; o gerente transfere para si (200) e a resposta do atendente passa a receber 409; o gerente conclui e uma nova mensagem do cliente devolve a conversa a `waiting_human`; o admin do Beta recebe 404 na conversa do Alfa e não vê o contato na lista;
 - respostas automáticas da IA (E5, modo falso): o gerente recebe 403 ao ligar a IA e o administrador consegue (200); uma mensagem de texto recebe "Resposta automática de teste." (pendente e depois enviada); "Quero um atendente" deixa a conversa em `waiting_human` com o motivo "Cliente pediu atendente" e o aviso enviado; um áudio recebe a transcrição "Transcrição de teste." e a resposta automática; o Beta continua sem mensagens, sem conversas e com 404 na conversa do Alfa;
+- reservas no painel (E6, parte 1): o atendente cria uma reserva válida (201, confirmada); o gerente cria três grupos de 10 até lotar o turno; uma reserva que passa da capacidade recebe 409 com `over_capacity`; o atendente que manda `force` recebe 403; o gerente força (201, `forced`); um grupo de 12 entra como pendente (`to_pending`) e é aprovado pelo gerente (o atendente recebe 403); cancelar duas vezes gera um único evento `cancelled`; a lista do dia (pessoas e capacidade por turno, telefone mascarado), o resumo do mês e os horários permitidos; o Beta recebe 404 e não vê nada do Alfa. A data usada é a primeira sexta-feira a 30 dias ou mais;
 - configuração operacional (E2): regras de reserva (publicação recusada com campos faltando e aceita depois), horários com dois períodos retornados como `HH:MM`, cardápio com item com preço e item sem preço, gerente lendo o cardápio publicado e recebendo 403 ao criar rascunho, restaurante Beta com `published: null` e `reservations_enabled: true` apenas no Alfa.
 
-Verificado em 05/12/2026: 0 falhas (E0/E1, E2, E3, E4 e E5). Requer bash (Git Bash no Windows), `curl` e `openssl`. A seção do E5 reaproveita a conexão do E4 e a sessão do administrador, do gerente e do Beta (sem novos logins), com um cliente novo por cenário. A seção do E4 reconecta o Alfa com outro `phone_number_id` (a seção do E3 termina desconectando) e usa um cliente novo a cada execução (número derivado do horário). As seções do WhatsApp chamam o webhook direto no backend (`localhost:8000`), assinado com o segredo de desenvolvimento, e espera o worker com tentativas de até cerca de 20 segundos. O login tem limite de 10 por minuto por endereço: rodar o roteiro várias vezes seguidas pode causar falhas por HTTP 429; aguarde cerca de um minuto entre as execuções.
+Verificado em 06/12/2026: 0 falhas (E0/E1, E2, E3, E4, E5 e E6 parte 1). Requer bash (Git Bash no Windows), `curl` e `openssl`. A seção do E6 reaproveita as sessões do atendente, do gerente e do Beta, sem novos logins. A seção do E5 reaproveita a conexão do E4 e a sessão do administrador, do gerente e do Beta (sem novos logins), com um cliente novo por cenário. A seção do E4 reconecta o Alfa com outro `phone_number_id` (a seção do E3 termina desconectando) e usa um cliente novo a cada execução (número derivado do horário). As seções do WhatsApp chamam o webhook direto no backend (`localhost:8000`), assinado com o segredo de desenvolvimento, e espera o worker com tentativas de até cerca de 20 segundos. O login tem limite de 10 por minuto por endereço: rodar o roteiro várias vezes seguidas pode causar falhas por HTTP 429; aguarde cerca de um minuto entre as execuções.
 
 ## Testes do backend contra o PostgreSQL do Compose
 
@@ -272,3 +273,40 @@ O comando chama a API real da Anthropic e **gera custo** (ele avisa na primeira 
 ### Boas-vindas e respostas automáticas
 
 Com as respostas automáticas ligadas, a apresentação da IA substitui a mensagem de boas-vindas (ela não é enviada nesse caso); a tela avisa isso. Se a conexão do WhatsApp estiver desconectada ou com falha, a IA fica inativa e vale o comportamento da E4 (fila e boas-vindas), mesmo com o interruptor ligado.
+
+## Reservas no painel (E6, parte 1)
+
+### Como a equipe lança e corrige reservas
+
+O menu **Reservas** está disponível para administrador, gerente e atendente. Tem três visões: **Dia** (lista agrupada por turno, com "pessoas / capacidade"), **Pendentes** (todas as datas) e **Calendário** do mês (total de pessoas confirmadas e de pendentes por dia; clicar abre o dia).
+
+- **Lançar:** botão de nova reserva. Ao escolher a data, os horários permitidos aparecem como opções. Nome (até 120 caracteres), telefone (de 10 a 13 dígitos), data, horário, pessoas (1 a 100) e observação (até 500). De 1 a 8 pessoas confirma direto; 9 ou 10 confirma com o selo "Grupo grande"; acima de 10 não confirma sozinha. O formulário avisa quando o mesmo telefone já tem reserva no dia (duplicidade é permitida).
+- **Quando não cabe:** a tela lista o motivo em português (por exemplo, "Não há mais vagas neste turno: passaria da capacidade em 4 pessoas."). O atendente segue as regras. Administrador e gerente veem "Confirmar mesmo assim" (força): a reserva fica com o selo "Forçada" e o histórico registra quem forçou. Não se força restaurante sem regras publicadas, horário em que o restaurante não abre nem data e horário que já passaram. Se o único problema é o limite de reservas do horário, ou o grupo é grande demais, há também "Registrar como pendente".
+- **Aprovar ou recusar (administrador e gerente):** o pedido pendente não ocupa vaga. Aprovar revalida tudo na hora; se não couber, o pedido continua pendente e a tela mostra as violações (com opção de forçar). Pendente com data ou horário que já passou não pode ser aprovado, só recusado ou cancelado. Qualquer perfil cancela.
+- **Alterar:** data, horário, pessoas, nome, telefone e observação. As regras só são conferidas se mudar data, horário ou pessoas; se não couber, a reserva original continua intacta. Levar um grupo para mais de 10 pessoas oferece "Transformar em pedido pendente", que libera a vaga.
+- **Concluir:** a partir do dia da reserva. Cancelada, recusada e concluída são finais; para voltar atrás, crie uma reserva nova.
+- **Corrigir uma encerrada:** uma reserva "Encerrada sem comparecimento" pode ser marcada como "Concluída" até o fim do mesmo dia, se o cliente chegou e ninguém registrou.
+- **Histórico:** a reserva aberta mostra quem fez o quê e quando. O histórico e a auditoria nunca guardam nome, telefone ou observação; de data, horário e pessoas guardam o valor antigo e o novo. O telefone aparece inteiro só na reserva aberta.
+
+### O que significam os selos e estados
+
+- **Estados:** Pendente de aprovação, Confirmada, Presença confirmada e Presença não confirmada (esses dois só serão usados na parte 3), Cancelada, Recusada, Concluída e Encerrada sem comparecimento. Ocupam vaga: confirmada, presença confirmada, presença não confirmada e concluída.
+- **Forçada:** confirmada fora das regras por administrador ou gerente.
+- **Grupo grande:** confirmada com 9 ou 10 pessoas; o alerta fica até alguém marcar "Visto" (vale para todos).
+- **Pendente há mais de 30 min:** passaram 30 minutos sem decisão, contados só com o restaurante aberto.
+- **Data já passou:** pendente cujo horário já passou.
+- **Fora das regras atuais:** a configuração mudou depois da reserva e ela hoje não caberia (restaurante fechado, fora da janela ou fora da grade). Nada muda sozinho: a equipe avisa o cliente, altera ou cancela.
+- **Turno acima da capacidade:** o contador do turno fica destacado.
+
+### Tarefa periódica `reservations.sweep`
+
+O beat agenda `reservations.sweep` a cada 60 segundos (entrada `reservations-sweep` em `config/settings/base.py`). Ela roda no worker e faz duas coisas, com UPDATE condicional ao estado (seguro contra execuções simultâneas):
+
+- passa para "Encerrada sem comparecimento" as reservas confirmadas ou de presença cujo horário mais `late_tolerance_minutes` (vazio vale 0) já passou, liberando a vaga sem marcar falta;
+- marca o alerta "Pendente há mais de 30 min" nos pedidos pendentes. Pendentes nunca expiram sozinhos.
+
+Se o beat ou o worker estiverem parados, o efeito atrasa, mas a varredura seguinte aplica o que estiver vencido. Para conferir: `docker compose logs beat worker --tail 50`. O contador do menu e a tela do dia são atualizados por consulta periódica (cerca de 10 s), sem websocket.
+
+### Limites desta parte
+
+Não há WhatsApp, IA nem lembrete: a IA continua só informativa e encaminha pedidos de reserva para a fila ("Pedido de reserva"). Avisos ao responsável por WhatsApp (RF-RES-010) dependem dos modelos da Meta (DP-019).
