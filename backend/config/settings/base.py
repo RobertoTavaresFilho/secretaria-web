@@ -18,6 +18,7 @@ INSTALLED_APPS = [
     "apps.audit.apps.AuditConfig",
     "apps.configuration.apps.ConfigurationConfig",
     "apps.whatsapp.apps.WhatsAppConfig",
+    "apps.reservations.apps.ReservationsConfig",
     "apps.assistant.apps.AssistantConfig",
 ]
 AUTH_USER_MODEL = "identity.User"
