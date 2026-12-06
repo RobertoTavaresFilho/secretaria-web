@@ -31,6 +31,10 @@ FORCE_DENIED = "Só administrador ou gerente pode confirmar fora das regras."
 LARGE_GROUP_RANGE = (9, 10)
 
 
+class ReservationInvalid(ValueError):
+    """Input or business-rule error with a pt-BR message that carries no user data."""
+
+
 class ReservationRejected(Exception):
     def __init__(self, violations: list[Violation]):
         self.violations = violations
@@ -56,21 +60,21 @@ class ReservationInput:
     def clean(self) -> "ReservationInput":
         name = (self.customer_name or "").strip()
         if not name:
-            raise ValueError("Informe o nome do cliente.")
+            raise ReservationInvalid("Informe o nome do cliente.")
         if len(name) > 120:
-            raise ValueError("O nome do cliente pode ter no máximo 120 caracteres.")
+            raise ReservationInvalid("O nome do cliente pode ter no máximo 120 caracteres.")
         phone = re.sub(r"\D", "", self.contact_phone or "")
         if not 10 <= len(phone) <= 13:
-            raise ValueError("Informe um telefone com DDD, de 10 a 13 dígitos.")
+            raise ReservationInvalid("Informe um telefone com DDD, de 10 a 13 dígitos.")
         try:
             size = int(self.party_size)
         except (TypeError, ValueError):
-            raise ValueError("Informe o número de pessoas.") from None
+            raise ReservationInvalid("Informe a quantidade de pessoas.") from None
         if not 1 <= size <= 100:
-            raise ValueError("O número de pessoas deve estar entre 1 e 100.")
+            raise ReservationInvalid("O número de pessoas deve estar entre 1 e 100.")
         notes = (self.notes or "").strip()
         if len(notes) > 500:
-            raise ValueError("A observação pode ter no máximo 500 caracteres.")
+            raise ReservationInvalid("A observação pode ter no máximo 500 caracteres.")
         at = self.time.replace(second=0, microsecond=0)
         return dataclasses.replace(self, customer_name=name, contact_phone=phone,
                                    party_size=size, notes=notes, time=at)
@@ -320,9 +324,10 @@ def complete(reservation_id, restaurant, *, actor, now=None) -> Reservation:
     def guard(reservation):
         if reservation.status == Status.EXPIRED:
             if today != reservation.date:
-                raise ValueError("Só é possível corrigir uma reserva encerrada no próprio dia.")
+                raise ReservationInvalid(
+                    "Só é possível corrigir uma reserva encerrada no próprio dia.")
         elif today < reservation.date:
-            raise ValueError("Só é possível concluir a partir do dia da reserva.")
+            raise ReservationInvalid("Só é possível concluir a partir do dia da reserva.")
 
     return _simple(reservation_id, restaurant, actor=actor,
                    allowed=(*COMPLETABLE, Status.EXPIRED), target=Status.COMPLETED,

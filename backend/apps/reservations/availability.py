@@ -40,17 +40,17 @@ def _hhmm(value: time) -> str:
     return value.strftime("%H:%M")
 
 
-def _rules(restaurant) -> dict | None:
+def rules_for(restaurant) -> dict | None:
     return published_reservation_rules(restaurant)
 
 
-def _interval(rules: dict) -> int:
+def interval_minutes(rules: dict) -> int:
     return rules.get("slot_interval_minutes") or DEFAULT_INTERVAL
 
 
 def shifts(restaurant, day: date) -> list[Shift]:
     effective = effective_hours(restaurant, day)
-    rules = _rules(restaurant)
+    rules = rules_for(restaurant)
     if effective is None or rules is None:
         return []
     window = rules.get("booking_window_minutes")
@@ -81,10 +81,10 @@ def shift_people(restaurant, day: date, shift: Shift, exclude_id: int | None = N
 
 
 def allowed_times(restaurant, day: date) -> list[dict]:
-    rules = _rules(restaurant)
+    rules = rules_for(restaurant)
     if rules is None:
         return []
-    interval = _interval(rules)
+    interval = interval_minutes(rules)
     limit = rules.get("max_reservations_per_slot")
     capacity = rules.get("total_capacity")
     counts: dict[time, int] = {}
@@ -106,7 +106,7 @@ def allowed_times(restaurant, day: date) -> list[dict]:
 def check(restaurant, *, day: date, at: time, party_size: int, now: datetime,
           exclude_id: int | None = None) -> list[Violation]:
     at = at.replace(second=0, microsecond=0)
-    rules = _rules(restaurant)
+    rules = rules_for(restaurant)
     if rules is None or effective_hours(restaurant, day) is None:
         return [Violation("no_rules", "As reservas ainda não estão configuradas: publique os "
                           "horários e as regras de reserva.")]
@@ -125,7 +125,7 @@ def check(restaurant, *, day: date, at: time, party_size: int, now: datetime,
             "outside_window",
             f"O horário {_hhmm(at)} está fora da janela de reservas "
             f"({_hhmm(shift.opens_at)} às {_hhmm(shift.window_end)})."))
-    interval = _interval(rules)
+    interval = interval_minutes(rules)
     if (_minutes(at) - _minutes(shift.opens_at)) % interval:
         found.append(Violation(
             "off_grid", f"Os horários de reserva são de {interval} em {interval} minutos a "

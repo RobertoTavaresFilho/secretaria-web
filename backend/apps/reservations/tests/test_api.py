@@ -246,3 +246,42 @@ def test_detail_can_flags_per_role_and_state(restaurant, api):
     stale = make_reservation(restaurant, date(2020, 1, 6), time(12, 0), 2, status="pending")
     assert api["admin"].get(f"{BASE}{stale.pk}/").json()["past_pending"] is True
     assert User.objects.filter(role="attendant").exists()
+
+
+def test_party_size_strict(restaurant, api):
+    for bad in ("abc", 4.5, True, [4], "", "-1", "4.5"):
+        response = api["admin"].post(BASE, body(party_size=bad), format="json")
+        assert response.status_code == 400, bad
+        assert response.json()["detail"] in ("Informe a quantidade de pessoas.",
+                                             "O número de pessoas deve estar entre 1 e 100.")
+    assert api["admin"].post(BASE, body(party_size="abc"), format="json").json()[
+        "detail"] == "Informe a quantidade de pessoas."
+    ok = api["admin"].post(BASE, body(party_size="4"), format="json")
+    assert ok.status_code == 201 and ok.json()["party_size"] == 4
+
+
+def test_strict_date_time_month_formats(api):
+    assert api["admin"].get(BASE, {"date": "2030-1-7"}).status_code == 400
+    assert api["admin"].get(BASE + "month/", {"month": "2030-1"}).status_code == 400
+    assert api["admin"].post(BASE, body(time="9:00"), format="json").status_code == 400
+    assert api["admin"].post(BASE, body(time="12:15:00"), format="json").status_code == 400
+    assert api["admin"].post(BASE, body(date="2030-1-7"), format="json").status_code == 400
+
+
+def test_stray_value_error_is_not_a_400(restaurant, api, monkeypatch):
+    def boom(*args, **kwargs):
+        raise ValueError("secret Maria 11987654321")
+    monkeypatch.setattr(svc, "create", boom)
+    client = APIClient(raise_request_exception=False)
+    client.force_authenticate(api["admin"].handler._force_user)
+    assert client.post(BASE, body(), format="json").status_code == 500
+
+
+def test_other_restaurant_excluded_from_month_list_and_counts(restaurant, api):
+    other = Restaurant.objects.create(name="Outra", slug="outra")
+    make_reservation(other, DAY, time(12, 0), 5, status="pending")
+    make_reservation(other, DAY, time(12, 0), 6)
+    month = api["admin"].get(BASE + "month/", {"month": "2030-01"}).json()["days"]
+    assert all(d["people"] == 0 and d["pending"] == 0 for d in month)
+    listed = api["admin"].get(BASE, {"status": "pending"}).json()
+    assert listed["results"] == [] and listed["counts"]["pending"] == 0

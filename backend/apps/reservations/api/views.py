@@ -1,6 +1,7 @@
 """Reservations REST API for the staff panel. Tenant always comes from request.user."""
 import calendar
 import datetime as dt
+import re
 from zoneinfo import ZoneInfo
 
 from django.db.models import Count, Q, Sum
@@ -24,6 +25,7 @@ PAGE_SIZE = 30
 S = Reservation.Status
 VALID_STATUSES = {value for value, _ in S.choices}
 NOT_FOUND = "Reserva não encontrada."
+PARTY_INVALID = "Informe a quantidade de pessoas."
 
 
 # helpers ------------------------------------------------------------------------------
@@ -51,9 +53,16 @@ def _local_now(restaurant) -> dt.datetime:
     return timezone.now().astimezone(ZoneInfo(restaurant.timezone)).replace(tzinfo=None)
 
 
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+TIME_RE = re.compile(r"^\d{2}:\d{2}$")
+MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
+
+
 def _parse_date(value):
+    if not isinstance(value, str) or not DATE_RE.match(value):
+        return None
     try:
-        return dt.date.fromisoformat(value or "")
+        return dt.date.fromisoformat(value)
     except ValueError:
         return None
 
@@ -155,7 +164,8 @@ def _run(request, call):
     except Reservation.DoesNotExist:
         return None, _not_found()
     except svc.ReservationRejected as exc:
-        forceable = _privileged(user) and all(v.code in FORCEABLE for v in exc.violations)
+        forceable = (bool(exc.violations) and _privileged(user)
+                     and all(v.code in FORCEABLE for v in exc.violations))
         return None, Response({
             "detail": exc.detail,
             "violations": [{"code": v.code, "message": v.message} for v in exc.violations],
@@ -168,7 +178,7 @@ def _run(request, call):
                      result=AuditEvent.Result.DENIED,
                      metadata={"permission": "reservations", "method": request.method})
         return None, Response({"detail": str(exc)}, status=http.HTTP_403_FORBIDDEN)
-    except ValueError as exc:
+    except svc.ReservationInvalid as exc:
         return None, _bad(str(exc))
 
 
@@ -180,21 +190,31 @@ def _body(request):
     return request.data if hasattr(request.data, "get") else {}
 
 
+def _party_size(value):
+    if isinstance(value, bool):
+        raise svc.ReservationInvalid(PARTY_INVALID)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        return int(value)
+    raise svc.ReservationInvalid(PARTY_INVALID)
+
+
 def _input(body):
+    day = _parse_date(body.get("date"))
+    if day is None:
+        raise svc.ReservationInvalid("Informe uma data válida (AAAA-MM-DD).")
+    raw_time = body.get("time")
     try:
-        day = dt.date.fromisoformat(str(body.get("date") or ""))
+        if not isinstance(raw_time, str) or not TIME_RE.match(raw_time):
+            raise ValueError
+        at = dt.time.fromisoformat(raw_time)
     except ValueError:
-        raise ValueError("Informe uma data válida (AAAA-MM-DD).") from None
-    try:
-        at = dt.time.fromisoformat(str(body.get("time") or ""))
-    except ValueError:
-        raise ValueError("Informe um horário válido (HH:MM).") from None
-    party = body.get("party_size")
-    if isinstance(party, bool) or not isinstance(party, (int, str)):
-        raise ValueError("Informe o número de pessoas.")
+        raise svc.ReservationInvalid("Informe um horário válido (HH:MM).") from None
+    party = _party_size(body.get("party_size"))
     for key in ("customer_name", "contact_phone", "notes"):
         if body.get(key) is not None and not isinstance(body.get(key), str):
-            raise ValueError("Dados inválidos.")
+            raise svc.ReservationInvalid("Dados inválidos.")
     return svc.ReservationInput(
         customer_name=body.get("customer_name") or "",
         contact_phone=body.get("contact_phone") or "", date=day, time=at,
@@ -206,8 +226,8 @@ def _input(body):
 def _day_view(request, day):
     restaurant = request.user.restaurant
     shifts = availability.shifts(restaurant, day)
-    rules = availability._rules(restaurant)
-    interval = availability._interval(rules) if rules else availability.DEFAULT_INTERVAL
+    rules = availability.rules_for(restaurant)
+    interval = availability.interval_minutes(rules) if rules else availability.DEFAULT_INTERVAL
     capacity = rules.get("total_capacity") if rules else None
     shift_rows = []
     for shift in shifts:
@@ -281,10 +301,10 @@ def collection_view(request):
 def month_view(request):
     raw = request.query_params.get("month") or ""
     try:
-        year, month = (int(part) for part in raw.split("-"))
-        first = dt.date(year, month, 1)
-        if len(raw) != 7:
+        if not MONTH_RE.match(raw):
             raise ValueError
+        year, month = int(raw[:4]), int(raw[5:])
+        first = dt.date(year, month, 1)
     except ValueError:
         return _bad("Informe um mês válido (AAAA-MM).")
     last = dt.date(year, month, calendar.monthrange(year, month)[1])
