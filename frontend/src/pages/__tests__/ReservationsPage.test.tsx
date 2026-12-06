@@ -167,8 +167,20 @@ describe("Reservas", () => {
     });
     renderApp("/");
     await screen.findByRole("link", { name: /Conversas/ });
-    expect(screen.queryByRole("link", { name: /Reservas/ })).not.toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "Reservas" });
+    expect(link).toHaveAttribute("href", "/reservas");
     expect(calls.some((c) => c.path === "/api/reservations/")).toBe(false);
+  });
+
+  it("attendant can open the reservations page", async () => {
+    mockApi({
+      ...csrfRoute,
+      "GET /api/auth/me/": { body: attendantUser },
+      "GET /api/reservations/": { body: day },
+    });
+    renderApp("/reservas");
+    expect(await screen.findByText("4 / 20 pessoas")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Nova reserva" })).toBeInTheDocument();
   });
 
   it("no act() warnings", async () => {

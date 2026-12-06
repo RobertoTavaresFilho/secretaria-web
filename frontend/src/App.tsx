@@ -41,11 +41,11 @@ function Header() {
               <> <span className="badge" aria-label="Alerta de inatividade">!</span></>
             )}
           </Link>
+          <Link to="/reservas">
+            Reservas{reservationCounts ? ` (${reservationCounts.pending + reservationCounts.large_group_unseen})` : ""}
+          </Link>
           {user.role !== "attendant" && (
             <>
-              <Link to="/reservas">
-                Reservas{reservationCounts ? ` (${reservationCounts.pending + reservationCounts.large_group_unseen})` : ""}
-              </Link>
               <Link to="/restaurante">Restaurante</Link>
               <Link to="/horarios">Horários</Link>
               <Link to="/regras-de-reserva">Regras de reserva</Link>
@@ -106,7 +106,7 @@ export function AppRoutes() {
           <Route path="/conversas/:id"
             element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ConversationPage /></ProtectedRoute>} />
           <Route path="/reservas"
-            element={<ProtectedRoute role={["admin", "manager"]}><ReservationsPage /></ProtectedRoute>} />
+            element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ReservationsPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
