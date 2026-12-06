@@ -87,6 +87,8 @@ def test_approve_vs_create_last_seat(setup):
         lambda: svc.approve(pending.pk, restaurant, actor=admin, now=NOW),
         lambda: svc.create(restaurant, inp(), actor=admin, now=NOW))
     assert sorted(kind for kind, _ in results) == ["error", "ok"]
+    loser = next(v for kind, v in results if kind == "error")
+    assert isinstance(loser, svc.ReservationRejected)
     assert seated(restaurant, D1) == 10
 
 
@@ -104,3 +106,30 @@ def test_move_between_days_concurrent_no_deadlock(setup):
     assert all(kind == "ok" for kind, _ in results), results
     assert seated(restaurant, D1) == 6
     assert seated(restaurant, D2) == 5
+
+
+def test_move_vs_create_destination_last_seat(setup):
+    restaurant, admin = setup
+    make_reservation(restaurant, D2, time(12, 0), party_size=6)
+    mover = svc.create(restaurant, inp(day=D1, size=4), actor=admin, now=NOW)
+    results = run_racing(
+        lambda: svc.update(mover.pk, restaurant, inp(day=D2, size=4), actor=admin, now=NOW),
+        lambda: svc.create(restaurant, inp(day=D2, size=4, phone="11987654322"),
+                           actor=admin, now=NOW))
+    assert sorted(kind for kind, _ in results) == ["error", "ok"]
+    loser = next(v for kind, v in results if kind == "error")
+    assert isinstance(loser, svc.ReservationRejected)
+    assert seated(restaurant, D2) == 10
+
+
+def test_opposite_moves_no_deadlock(setup):
+    restaurant, admin = setup
+    one = svc.create(restaurant, inp(day=D1, size=2), actor=admin, now=NOW)
+    two = svc.create(restaurant, inp(day=D2, size=2, phone="11987654322"), actor=admin,
+                     now=NOW)
+    results = run_racing(
+        lambda: svc.update(one.pk, restaurant, inp(day=D2, size=2), actor=admin, now=NOW),
+        lambda: svc.update(two.pk, restaurant, inp(day=D1, size=2, phone="11987654322"),
+                           actor=admin, now=NOW))
+    assert all(kind == "ok" for kind, _ in results), results
+    assert seated(restaurant, D1) == 2 and seated(restaurant, D2) == 2

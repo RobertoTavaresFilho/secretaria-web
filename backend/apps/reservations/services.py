@@ -98,18 +98,15 @@ def _lock_days(restaurant, days):
 
 
 def _lock_reservation(reservation_id, restaurant) -> Reservation:
-    try:
-        return Reservation.objects.select_for_update().get(pk=reservation_id,
-                                                           restaurant=restaurant)
-    except Reservation.DoesNotExist:
-        raise ReservationConflict() from None
+    return Reservation.objects.select_for_update().get(pk=reservation_id,
+                                                       restaurant=restaurant)
 
 
 def _peek_date(reservation_id, restaurant) -> dt.date:
     found = Reservation.objects.filter(pk=reservation_id, restaurant=restaurant).values_list(
         "date", flat=True).first()
     if found is None:
-        raise ReservationConflict()
+        raise Reservation.DoesNotExist()
     return found
 
 
@@ -220,8 +217,6 @@ def update(reservation_id, restaurant, data: ReservationInput, *, actor, force=F
             if override:
                 status = override
             newly_forced = forced
-        elif to_pending and from_status != Status.PENDING:
-            status, forced, reasons = Status.PENDING, False, []
         if status == Status.PENDING:
             forced, reasons = False, []
 

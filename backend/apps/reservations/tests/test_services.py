@@ -243,3 +243,35 @@ def test_duplicate_warning(restaurant, people):
         "Este telefone já tem uma reserva neste dia às 12:15.")
     assert svc.duplicate_warning(restaurant, "11987654321", DAY, exclude_id=r.pk) is None
     assert svc.duplicate_warning(restaurant, "11987654321", date(2026, 12, 15)) is None
+
+
+def test_update_to_pending_without_slot_change_keeps_confirmed(restaurant, people):
+    r = make(restaurant, people["attendant"])
+    same = svc.update(r.pk, restaurant, data(customer_name="Outro"),
+                      actor=people["attendant"], to_pending=True, now=NOW)
+    assert same.status == "confirmed"
+
+
+def test_update_force_by_attendant_permission_error(restaurant, people):
+    r = make(restaurant, people["attendant"])
+    with pytest.raises(PermissionError):
+        svc.update(r.pk, restaurant, data(party_size=11), actor=people["attendant"],
+                   force=True, now=NOW)
+
+
+def test_cross_tenant_reservation_raises_does_not_exist(restaurant, people):
+    from apps.tenants.models import Restaurant
+    other = Restaurant.objects.create(name="Outra", slug="outra")
+    r = make(restaurant, people["admin"])
+    admin = people["admin"]
+    calls = [
+        lambda: svc.update(r.pk, other, data(), actor=admin, now=NOW),
+        lambda: svc.approve(r.pk, other, actor=admin, now=NOW),
+        lambda: svc.decline(r.pk, other, actor=admin),
+        lambda: svc.cancel(r.pk, other, actor=admin),
+        lambda: svc.complete(r.pk, other, actor=admin, now=NOW),
+        lambda: svc.mark_large_group_seen(r.pk, other, actor=admin),
+    ]
+    for call in calls:
+        with pytest.raises(Reservation.DoesNotExist):
+            call()
