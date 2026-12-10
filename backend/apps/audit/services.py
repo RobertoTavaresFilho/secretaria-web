@@ -22,6 +22,7 @@ METADATA_ALLOWLIST = frozenset({
     "from_status",
     "to_status",
     "reason_code",
+    "forced_reasons",
 })
 
 

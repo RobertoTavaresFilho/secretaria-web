@@ -18,6 +18,7 @@ INSTALLED_APPS = [
     "apps.audit.apps.AuditConfig",
     "apps.configuration.apps.ConfigurationConfig",
     "apps.whatsapp.apps.WhatsAppConfig",
+    "apps.reservations.apps.ReservationsConfig",
     "apps.assistant.apps.AssistantConfig",
 ]
 AUTH_USER_MODEL = "identity.User"
@@ -168,6 +169,10 @@ CELERY_BEAT_SCHEDULE = {
     },
     "whatsapp-sweep-conversations": {
         "task": "apps.whatsapp.tasks.sweep_conversations",
+        "schedule": 60.0,
+    },
+    "reservations-sweep": {
+        "task": "reservations.sweep",
         "schedule": 60.0,
     },
 }

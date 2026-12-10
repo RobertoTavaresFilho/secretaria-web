@@ -1,5 +1,6 @@
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { useConversationCounts } from "./conversations/api";
+import { useReservationCounts } from "./reservations/api";
 import { AuthProvider, ROLE_LABELS, useAuth } from "./auth/AuthProvider";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
@@ -10,6 +11,9 @@ import { ConversationPage } from "./pages/ConversationPage";
 import { ConversationsPage } from "./pages/ConversationsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MenuPage } from "./pages/MenuPage";
+import { ReservationForm } from "./pages/ReservationForm";
+import { ReservationPage } from "./pages/ReservationPage";
+import { ReservationsPage } from "./pages/ReservationsPage";
 import { ReservationRulesPage } from "./pages/ReservationRulesPage";
 import { RestaurantProfilePage } from "./pages/RestaurantProfilePage";
 import { SetupChecklist } from "./pages/SetupChecklist";
@@ -20,6 +24,7 @@ function Header() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const counts = useConversationCounts(Boolean(user));
+  const reservationCounts = useReservationCounts(Boolean(user) && user?.role !== "attendant");
 
   async function handleLogout() {
     await logout().catch(() => undefined);
@@ -37,6 +42,9 @@ function Header() {
             {counts && (counts.mine_alerts > 0 || counts.all_alerts > 0) && (
               <> <span className="badge" aria-label="Alerta de inatividade">!</span></>
             )}
+          </Link>
+          <Link to="/reservas">
+            Reservas{reservationCounts ? ` (${reservationCounts.pending + reservationCounts.large_group_unseen})` : ""}
           </Link>
           {user.role !== "attendant" && (
             <>
@@ -99,6 +107,14 @@ export function AppRoutes() {
             element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ConversationsPage /></ProtectedRoute>} />
           <Route path="/conversas/:id"
             element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ConversationPage /></ProtectedRoute>} />
+          <Route path="/reservas"
+            element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ReservationsPage /></ProtectedRoute>} />
+          <Route path="/reservas/nova"
+            element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ReservationForm /></ProtectedRoute>} />
+          <Route path="/reservas/:id/alterar"
+            element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ReservationForm /></ProtectedRoute>} />
+          <Route path="/reservas/:id"
+            element={<ProtectedRoute role={["admin", "manager", "attendant"]}><ReservationPage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

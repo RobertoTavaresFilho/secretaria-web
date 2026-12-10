@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# E0/E1/E2/E3/E4/E5 end-to-end walkthrough against the running Docker Compose stack,
+# E0/E1/E2/E3/E4/E5/E6 end-to-end walkthrough against the running Docker Compose stack,
 # going through the Vite proxy exactly as the browser would.
 set -u
 BASE=http://localhost:5173
@@ -236,6 +236,52 @@ wait_for "audio answered automatically" yes panel_has adminA /api/whatsapp/conve
 check "beta messages still empty" yes "$(call adminB GET /api/whatsapp/messages/ > /dev/null; grep -q '"results":\[\]' "$WORK/last" && echo yes || echo no)"
 check "beta conversation list has no E5 contact" 0 "$(call adminB GET /api/whatsapp/conversations/ > /dev/null; grep -c "Cliente E5" "$WORK/last")"
 check "beta gets 404 on alfa E5 conversation" 404 "$(call adminB GET /api/whatsapp/conversations/$E5_CID/)"
+
+echo "== 11. Reservas no painel (E6, parte 1)"
+# Cada execução cria restaurantes novos, então a data fixa não colide com execuções anteriores.
+# Usa os horários e as regras publicados na seção 7 (sexta: 11:30-15:00 e 18:00-23:00; capacidade 40).
+E6_DAY=$(date -d "+30 days" +%F); while [ "$(date -d "$E6_DAY" +%u)" != 5 ]; do E6_DAY=$(date -d "$E6_DAY +1 day" +%F); done
+E6_MONTH=${E6_DAY%-??}
+e6_body() { # name phone time party [extra-json-fields] -> request body
+  printf '{"customer_name":"%s","contact_phone":"%s","date":"%s","time":"%s","party_size":%s%s}' "$1" "$2" "$E6_DAY" "$3" "$4" "${5:+,$5}"
+}
+e6_id() { grep -o '"id":[0-9]*' "$WORK/last" | head -1 | cut -d: -f2; }
+check "attendant creates a valid reservation" 201 "$(call att POST /api/reservations/ "$(e6_body "Cliente E6 $RUN" 11987650001 12:00 4)")"
+E6_FIRST=$(e6_id)
+check "valid reservation is confirmed" yes "$(grep -q '"status":"confirmed"' "$WORK/last" && echo yes || echo no)"
+check "manager creates a group of 10 (11:30)" 201 "$(call mgr3 POST /api/reservations/ "$(e6_body "Grupo A $RUN" 11987650002 11:30 10)")"
+check "group of 10 has the large group alert" yes "$(grep -q '"large_group_alert":true' "$WORK/last" && echo yes || echo no)"
+check "manager creates a group of 10 (12:30)" 201 "$(call mgr3 POST /api/reservations/ "$(e6_body "Grupo B $RUN" 11987650003 12:30 10)")"
+check "manager creates a group of 10 (12:00)" 201 "$(call mgr3 POST /api/reservations/ "$(e6_body "Grupo C $RUN" 11987650004 12:00 10)")"
+OVER=$(e6_body "Grupo D $RUN" 11987650005 12:30 10)
+check "reservation over capacity is refused" 409 "$(call att POST /api/reservations/ "$OVER")"
+check "refusal reports over_capacity" yes "$(grep -q '"code":"over_capacity"' "$WORK/last" && echo yes || echo no)"
+check "refusal is not forceable by attendant" yes "$(grep -q '"forceable":false' "$WORK/last" && echo yes || echo no)"
+check "attendant gets 403 when forcing" 403 "$(call att POST /api/reservations/ "$(e6_body "Grupo D $RUN" 11987650005 12:30 10 '"force":true')")"
+check "forbidden force mentions the rule" yes "$(grep -q 'Só administrador ou gerente' "$WORK/last" && echo yes || echo no)"
+check "manager sees the refusal as forceable" yes "$(call mgr3 POST /api/reservations/ "$OVER" > /dev/null; grep -q '"forceable":true' "$WORK/last" && echo yes || echo no)"
+check "manager forces the reservation" 201 "$(call mgr3 POST /api/reservations/ "$(e6_body "Grupo D $RUN" 11987650005 12:30 10 '"force":true')")"
+check "forced reservation is flagged" yes "$(grep -q '"forced":true' "$WORK/last" && grep -q 'over_capacity' "$WORK/last" && echo yes || echo no)"
+check "large group (12) as pending" 201 "$(call att POST /api/reservations/ "$(e6_body "Grupo E $RUN" 11987650006 18:00 12 '"to_pending":true')")"
+E6_PEND=$(e6_id)
+check "group of 12 is pending" yes "$(grep -q '"status":"pending"' "$WORK/last" && echo yes || echo no)"
+check "attendant cannot approve" 403 "$(call att POST /api/reservations/$E6_PEND/approve/)"
+check "manager approves the group" 200 "$(call mgr3 POST /api/reservations/$E6_PEND/approve/ '{"force":true}')"
+check "approved group is confirmed and forced" yes "$(grep -q '"status":"confirmed"' "$WORK/last" && grep -q '"forced":true' "$WORK/last" && echo yes || echo no)"
+check "cancel the first reservation" 200 "$(call att POST /api/reservations/$E6_FIRST/cancel/)"
+check "cancel again is idempotent" 200 "$(call att POST /api/reservations/$E6_FIRST/cancel/)"
+call att GET /api/reservations/$E6_FIRST/ > /dev/null
+check "only one cancelled event" 1 "$(grep -o '"kind":"cancelled"' "$WORK/last" | wc -l | tr -d ' ')"
+call att GET "/api/reservations/?date=$E6_DAY" > /dev/null
+check "day list shows the first shift at capacity (40/40)" yes "$(grep -Eq '"people":40,"capacity":40' "$WORK/last" && echo yes || echo no)"
+check "day list shows the second shift (12 people)" yes "$(grep -Eq '"people":12,"capacity":40' "$WORK/last" && echo yes || echo no)"
+check "day list has the 6 reservations" 6 "$(grep -o '"contact_phone_masked"' "$WORK/last" | wc -l | tr -d ' ')"
+check "day list never exposes the raw phone" 0 "$(grep -c '11987650001' "$WORK/last")"
+check "month summary for the day (52 people)" yes "$(call att GET "/api/reservations/month/?month=$E6_MONTH" > /dev/null; grep -Eq "\"date\":\"$E6_DAY\",\"people\":52" "$WORK/last" && echo yes || echo no)"
+check "allowed times for the day" yes "$(call att GET "/api/reservations/times/?date=$E6_DAY" > /dev/null; grep -q '"time":"12:00"' "$WORK/last" && echo yes || echo no)"
+check "beta gets 404 on alfa reservation" 404 "$(call adminB GET /api/reservations/$E6_PEND/)"
+check "beta day list is empty" 0 "$(call adminB GET "/api/reservations/?date=$E6_DAY" > /dev/null; grep -c "$RUN" "$WORK/last")"
+check "day list without date answers for today (restaurant time zone)" yes "$(c=$(call att GET /api/reservations/); t=$(TZ=America/Sao_Paulo date +%F); [ "$c" = 200 ] && grep -q "\"date\":\"$t\"" "$WORK/last" && echo yes || echo no)"
 
 rm -rf "$WORK"
 echo "== RESULT: $FAILS failure(s)"
